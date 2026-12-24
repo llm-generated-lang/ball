@@ -1,0 +1,9 @@
+[submodule "subprojects/compiler"]
+	path = subprojects/compiler
+	url = https://github.com/llm-generated-lang/bounce.git
+[submodule "subprojects/editor"]
+	path = subprojects/editor
+	url = https://github.com/llm-generated-lang/rill.git
+[submodule "subprojects/compressor"]
+	path = subprojects/compressor
+	url = https://github.com/llm-generated-lang/packer.git

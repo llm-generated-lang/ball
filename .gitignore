@@ -1,7 +1,6 @@
 __pycache__/
 *.pyc
 bootstrap/c/bounce
-subprojects/editor/rill
 benchmarks/.agent-work/
 notes.rill
 rilleditortest.user.txt

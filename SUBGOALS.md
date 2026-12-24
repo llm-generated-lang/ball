@@ -3,7 +3,10 @@
 This file tracks three subgoals beyond the language core and the C bootstrap.
 The compiler is called **bounce**, the editor is called **Rill**, and the
 compressor is called **Packer**. All three subprojects are written in BALL and
-run through the BALL CLI. Their
+run through the BALL CLI. Each is a separate repository, linked here as a git
+submodule: [bounce](https://github.com/llm-generated-lang/bounce),
+[Rill](https://github.com/llm-generated-lang/rill), and
+[Packer](https://github.com/llm-generated-lang/packer). Their
 side effects use the host builtins (`args`, `io_*`, `term_*`, `event_loop`);
 the language itself stays loopless and branchless.
 
@@ -17,10 +20,10 @@ available.
 past its host interpreters.
 
 **First slice:**
-[`subprojects/compiler/bounce.rill`](subprojects/compiler/bounce.rill) is
-an arithmetic expression compiler, stack virtual machine, and native code
-generator written entirely in BALL. It uses no loops, no branches, and no
-recursion.
+[`bounce.rill`](https://github.com/llm-generated-lang/bounce) (in
+`subprojects/compiler/bounce.rill`) is an arithmetic expression compiler,
+stack virtual machine, and native code generator written entirely in BALL. It
+uses no loops, no branches, and no recursion.
 
 - Input: numbers (digits and at most one dot), `+ - * / %`, unary minus, and
   parentheses.
@@ -92,8 +95,9 @@ Output:
 
 **Goal:** a terminal text editor for code, config files, and notes.
 
-**First slice:** [`subprojects/editor/rill.rill`](subprojects/editor/rill.rill)
-is a modeless, full-screen terminal editor written in BALL. Buffer and cursor
+**First slice:** [`rill.rill`](https://github.com/llm-generated-lang/rill) (in
+`subprojects/editor/rill.rill`) is a modeless, full-screen terminal editor
+written in BALL. Buffer and cursor
 state are immutable records updated with `with`. The host supplies terminal
 size, key events, and file reads/writes through gated builtins, and runs the
 step function with `event_loop`.
@@ -137,7 +141,8 @@ tests start the real editor, edit a file, save it, and check the result.
 
 **Goal:** a small lossless compressor and decompressor for project files.
 
-**First slice:** [`subprojects/compressor/packer.rill`](subprojects/compressor/packer.rill)
+**First slice:** [`packer.rill`](https://github.com/llm-generated-lang/packer) (in
+`subprojects/compressor/packer.rill`)
 implements the RLP1 byte run-length codec and its command line in BALL.
 
 - Header: `RLP1`.

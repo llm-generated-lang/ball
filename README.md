@@ -48,10 +48,25 @@ python3 -m unittest discover -s tests -v
 
 Three subgoals have first working slices, and all three are written in BALL.
 The compiler is called **bounce**, the editor is called **Rill**, and the
-compressor is called **Packer**. Source files keep the `.rill` extension
-because Rill edits them. See `SUBGOALS.md` for what each slice covers and
-what comes next. They run through the BALL CLI and use the host builtins for
-arguments, files, bytes, and the terminal.
+compressor is called **Packer**. Each is a separate repository under the
+[`llm-generated-lang`](https://github.com/orgs/llm-generated-lang) org and is
+linked here as a git submodule at the same path:
+
+- [bounce](https://github.com/llm-generated-lang/bounce): compiler at `subprojects/compiler`
+- [Rill](https://github.com/llm-generated-lang/rill): editor at `subprojects/editor`
+- [Packer](https://github.com/llm-generated-lang/packer): compressor at `subprojects/compressor`
+
+Clone with submodules to get them:
+
+```
+git clone --recurse-submodules https://github.com/llm-generated-lang/ball
+```
+
+If you already cloned without submodules, run
+`git submodule update --init --recursive`. Source files keep the `.rill`
+extension because Rill edits them. See `SUBGOALS.md` for what each slice
+covers and what comes next. They run through the BALL CLI and use the host
+builtins for arguments, files, bytes, and the terminal.
 
 ```
 # In-language compiler: compile and run arithmetic BALL expressions in BALL
@@ -448,9 +463,9 @@ ball_lang/includes.py top-level ?include expansion for source files
 ball_lang/runtime.py  evaluator and operators
 ball_lang/cli.py      argument handling and host lifecycle
 examples/             FizzBuzz, word count, and sales receipt
-subprojects/compiler/ bounce compiler, stack VM, x86-64 ELF backend, linker, and rillh headers in BALL
-subprojects/editor/   Rill, a full-screen terminal editor written in BALL
-subprojects/compressor/ Packer, an RLP1 compressor and decompressor written in BALL
+subprojects/compiler/ bounce submodule: compiler, stack VM, x86-64 ELF backend, linker, and rillh headers in BALL
+subprojects/editor/   Rill submodule: full-screen terminal editor written in BALL
+subprojects/compressor/ Packer submodule: RLP1 compressor and decompressor written in BALL
 tests/                unit tests for the language, examples, and subprojects
 bootstrap/c/          C11 bootstrap interpreter, banned.h, and its checks
 SUBGOALS.md           status and next steps for the three subgoals
