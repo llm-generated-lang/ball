@@ -1,0 +1,123 @@
+# n-body benchmark from The Computer Language Benchmarks Game.
+# Usage: python3 ball benchmarks/n-body.rill [N]
+# Standard output check: N=1000 gives -0.169075164 and -0.169087605
+?include = [../subprojects/compiler/headers/math.rillh]
+
+def pi = 3.141592653589793
+def solar_mass = 4.0 * pi * pi
+def days_per_year = 365.24
+
+def initial_bodies = [
+  {x: 0.0, y: 0.0, z: 0.0,
+   vx: 0.0, vy: 0.0, vz: 0.0, mass: solar_mass},
+  {x: 4.8414314424647209,
+   y: -1.1603200440274284,
+   z: -0.10362204447112311,
+   vx: 0.60632639299583202,
+   vy: 2.8119868449162602,
+   vz: -0.025218361659887629,
+   mass: 0.037693674870389493},
+  {x: 8.3433667182445799,
+   y: 4.1247985641243048,
+   z: -0.40352341711432138,
+   vx: -1.0107743461787924,
+   vy: 1.8256623712304119,
+   vz: 0.0084157613765841535,
+   mass: 0.011286326131968767},
+  {x: 12.894369562139131,
+   y: -15.111151401698631,
+   z: -0.22330757889265573,
+   vx: 1.0827910064415354,
+   vy: 0.86871301816960822,
+   vz: -0.010832637401363636,
+   mass: 0.0017237240570597112},
+  {x: 15.379697114850917,
+   y: -25.919314609987964,
+   z: 0.17925877295037118,
+   vx: 0.97909073224389798,
+   vy: 0.59469899864767617,
+   vz: -0.034755955504078104,
+   mass: 0.0020336868699246304}
+]
+
+def body_energy = fn(b) =>
+  0.5 * b.mass * (b.vx * b.vx + b.vy * b.vy + b.vz * b.vz)
+
+def pair_energy = fn(a, b) =>
+  let dx = a.x - b.x in
+  let dy = a.y - b.y in
+  let dz = a.z - b.z in
+  -a.mass * b.mass / sqrt(dx * dx + dy * dy + dz * dz)
+
+def energy = fn(bodies) =>
+  let n = length(bodies) in
+  foldl(fn(acc, i) =>
+    let bi = at(i, {}, bodies) in
+    acc + body_energy(bi)
+      + foldl(fn(acc2, j) => acc2 + pair_energy(bi, at(j, {}, bodies)),
+          0.0, drop(i + 1, range(n))),
+    0.0, range(n))
+
+def offset_momentum = fn(bodies) =>
+  let p = foldl(fn(acc, b) => {
+    x: acc.x + b.vx * b.mass,
+    y: acc.y + b.vy * b.mass,
+    z: acc.z + b.vz * b.mass
+  }, {x: 0.0, y: 0.0, z: 0.0}, bodies) in
+  let sun = at(0, {}, bodies) in
+  let fixed = with({
+    vx: -p.x / solar_mass,
+    vy: -p.y / solar_mass,
+    vz: -p.z / solar_mass
+  }, sun) in
+  [fixed] ++ drop(1, bodies)
+
+def advance = fn(bodies, dt) =>
+  let n = length(bodies) in
+  let moved = map(fn(i) =>
+    let bi = at(i, {}, bodies) in
+    let dv = foldl(fn(acc, j) =>
+      choose(j == i, acc,
+        let bj = at(j, {}, bodies) in
+        let dx = bi.x - bj.x in
+        let dy = bi.y - bj.y in
+        let dz = bi.z - bj.z in
+        let d2 = dx * dx + dy * dy + dz * dz in
+        let mag = dt / (d2 * sqrt(d2)) in
+        {vx: acc.vx - dx * bj.mass * mag,
+         vy: acc.vy - dy * bj.mass * mag,
+         vz: acc.vz - dz * bj.mass * mag}),
+      {vx: bi.vx, vy: bi.vy, vz: bi.vz}, range(n)) in
+    with({vx: dv.vx, vy: dv.vy, vz: dv.vz}, bi), range(n)) in
+  map(fn(b) => with({
+    x: b.x + dt * b.vx,
+    y: b.y + dt * b.vy,
+    z: b.z + dt * b.vz
+  }, b), moved)
+
+def step = fn(bodies, ignored) => advance(bodies, 0.01)
+
+def copies = fn(text, count) => join("", map(fn(ignored) => text, range(count)))
+
+def pad_left = fn(width, text) =>
+  copies("0", width - length(text)) ++ text
+
+def format9 = fn(x) =>
+  let neg = x < 0 in
+  let scaled = floor(abs(x) * 1000000000.0 + 0.5) in
+  let whole = floor(scaled / 1000000000.0) in
+  let frac = scaled - whole * 1000000000.0 in
+  let body = str(whole) ++ "." ++ pad_left(9, str(frac)) in
+  choose(neg, "-" ++ body, body)
+
+def bench_main = fn(cli_args) =>
+  let steps = max(0, num(first("1000", cli_args))) in
+  let bodies = offset_momentum(initial_bodies) in
+  let before = energy(bodies) in
+  let after_bodies = foldl(step, bodies, range(steps)) in
+  let after = energy(after_bodies) in
+  let printed = io_stdout(1,
+    format9(before) ++ "\n" ++ format9(after) ++ "\n") in
+  io_set_exit(0)
+
+bench_main(args)

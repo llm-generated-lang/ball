@@ -1,0 +1,48 @@
+# spectral-norm benchmark from The Computer Language Benchmarks Game.
+# Usage: python3 ball benchmarks/spectral-norm.rill [N]
+# Standard output check: N=100 gives 1.274219991
+?include = [../subprojects/compiler/headers/math.rillh]
+
+def a_entry = fn(i, j) =>
+  let s = i + j in
+  1.0 / (s * (s + 1) / 2.0 + i + 1.0)
+
+def dot = fn(a, b) =>
+  foldl(fn(acc, i) => acc + at(i, 0, a) * at(i, 0, b), 0.0, range(length(a)))
+
+def mul_a = fn(v, n) =>
+  par_map(fn(i) =>
+    foldl(fn(acc, j) => acc + a_entry(i, j) * at(j, 0, v), 0.0, range(n)),
+    range(n))
+
+def mul_at = fn(v, n) =>
+  par_map(fn(i) =>
+    foldl(fn(acc, j) => acc + a_entry(j, i) * at(j, 0, v), 0.0, range(n)),
+    range(n))
+
+def step = fn(st, ignored) =>
+  let u = mul_at(mul_a(st.v, st.n), st.n) in
+  with({v: u, vbv: dot(u, st.v), vv: dot(st.v, st.v)}, st)
+
+def copies = fn(text, count) => join("", map(fn(ignored) => text, range(count)))
+
+def pad_left = fn(width, text) =>
+  copies("0", width - length(text)) ++ text
+
+def format9 = fn(x) =>
+  let neg = x < 0 in
+  let scaled = floor(abs(x) * 1000000000.0 + 0.5) in
+  let whole = floor(scaled / 1000000000.0) in
+  let frac = scaled - whole * 1000000000.0 in
+  let body = str(whole) ++ "." ++ pad_left(9, str(frac)) in
+  choose(neg, "-" ++ body, body)
+
+def bench_main = fn(cli_args) =>
+  let n = max(1, num(first("100", cli_args))) in
+  let start = {n: n, v: map(fn(ignored) => 1.0, range(n)), vbv: 0.0, vv: 0.0} in
+  let end = foldl(step, start, range(10)) in
+  let answer = sqrt(end.vbv / end.vv) in
+  let printed = io_stdout(1, format9(answer) ++ "\n") in
+  io_set_exit(0)
+
+bench_main(args)

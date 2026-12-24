@@ -1,0 +1,50 @@
+# mandelbrot benchmark from The Computer Language Benchmarks Game.
+# Usage: python3 ball benchmarks/mandelbrot.rill [N]
+# Writes a binary PBM (P4) image to stdout.  Official inputs are N=200 and N=1000.
+
+def weights = [128, 64, 32, 16, 8, 4, 2, 1]
+
+# One escape-test step.  Once the point has escaped, the state stays frozen.
+def mandel_step = fn(st, ignored) =>
+  choose(st.escaped, st,
+    let mag = st.zr * st.zr + st.zi * st.zi in
+    choose(mag >= 4.0,
+      with({escaped: 1}, st),
+      let zr = st.zr * st.zr - st.zi * st.zi + st.cr in
+      let zi = 2.0 * st.zr * st.zi + st.ci in
+      {zr: zr, zi: zi, cr: st.cr, ci: st.ci, escaped: 0}))
+
+# 1 when the point stays in the set for 50 iterations, else 0.
+def inside = fn(cr, ci) =>
+  let end = foldl(mandel_step,
+    {zr: 0.0, zi: 0.0, cr: cr, ci: ci, escaped: 0}, range(50)) in
+  let mag = end.zr * end.zr + end.zi * end.zi in
+  (1 - end.escaped) * (mag < 4.0)
+
+def row_bits = fn(n, y) =>
+  let ci = 2.0 * y / n - 1.0 in
+  map(fn(x) =>
+    let cr = 2.0 * x / n - 1.5 in
+    inside(cr, ci), range(n))
+
+def byte_count = fn(n) =>
+  let padded = n + 7 in
+  (padded - (padded % 8)) / 8
+
+def byte_at = fn(bits, b) =>
+  foldl(fn(acc, k) =>
+    acc + at(b * 8 + k, 0, bits) * at(k, 0, weights),
+    0, range(8))
+
+def row_bytes = fn(n, y) =>
+  let bits = row_bits(n, y) in
+  map(fn(b) => byte_at(bits, b), range(byte_count(n)))
+
+def bench_main = fn(cli_args) =>
+  let n = max(1, num(first("200", cli_args))) in
+  let header = io_text_bytes(1, "P4\n" ++ str(n) ++ " " ++ str(n) ++ "\n") in
+  let body = flatten(par_map(fn(y) => row_bytes(n, y), range(n))) in
+  let wrote = io_write_bytes(1, "-", flatten([header, body])) in
+  io_set_exit(0)
+
+bench_main(args)

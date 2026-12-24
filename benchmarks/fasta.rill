@@ -1,0 +1,77 @@
+# fasta benchmark from The Computer Language Benchmarks Game.
+# Usage: python3 ball benchmarks/fasta.rill [N]
+# Standard output check: N=1000 matches the official fasta-output.txt
+
+def alu_seq =
+  "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA"
+
+def alu_chars = chars(alu_seq)
+
+def iub_chars = chars("acgtBDHKMNRSVWY")
+def iub_probs = [
+  0.27, 0.12, 0.12, 0.27,
+  0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02
+]
+
+def homo_chars = chars("acgt")
+def homo_probs = [
+  0.3029549426680,
+  0.1979883004921,
+  0.1975473066391,
+  0.3015094502008
+]
+
+def cumulative = fn(probs) =>
+  let st = foldl(fn(acc, p) =>
+    let s = acc.sum + p in
+    {sum: s, values: acc.values ++ [s]},
+    {sum: 0.0, values: []}, probs) in
+  st.values
+
+def iub_cum = cumulative(iub_probs)
+def homo_cum = cumulative(homo_probs)
+
+def pick_index = fn(r, cum) =>
+  foldl(fn(acc, c) => acc + (c < r), 0, cum)
+
+def pick_char = fn(r, chars, cum) =>
+  at(pick_index(r, cum), "a", chars)
+
+def fixed_sequence = fn(seq_chars, count) =>
+  let seq_len = length(seq_chars) in
+  let st = foldl(fn(acc, i) =>
+    let cur2 = [at(i % seq_len, "", seq_chars)] ++ acc.cur in
+    let flush = max((i + 1) % 60 == 0, i + 1 == count) in
+    {
+      cur: choose(flush, [], cur2),
+      lines: choose(flush, [join("", reverse(cur2))] ++ acc.lines, acc.lines)
+    },
+    {cur: [], lines: []}, range(count)) in
+  reverse(st.lines)
+
+def random_sequence = fn(chars, cum, count, seed) =>
+  let st = foldl(fn(acc, i) =>
+    let s = (acc.seed * 3877 + 29573) % 139968 in
+    let r = s / 139968.0 in
+    let cur2 = [pick_char(r, chars, cum)] ++ acc.cur in
+    let flush = max((i + 1) % 60 == 0, i + 1 == count) in
+    {
+      seed: s,
+      cur: choose(flush, [], cur2),
+      lines: choose(flush, [join("", reverse(cur2))] ++ acc.lines, acc.lines)
+    },
+    {seed: seed, cur: [], lines: []}, range(count)) in
+  {seed: st.seed, lines: reverse(st.lines)}
+
+def bench_main = fn(cli_args) =>
+  let n = max(1, num(first("1000", cli_args))) in
+  let one = fixed_sequence(alu_chars, 2 * n) in
+  let two = random_sequence(iub_chars, iub_cum, 3 * n, 42) in
+  let three = random_sequence(homo_chars, homo_cum, 5 * n, two.seed) in
+  let lines = [">ONE Homo sapiens alu"] ++ one
+    ++ [">TWO IUB ambiguity codes"] ++ two.lines
+    ++ [">THREE Homo sapiens frequency"] ++ three.lines in
+  let printed = io_stdout(1, join("\n", lines) ++ "\n") in
+  io_set_exit(0)
+
+bench_main(args)

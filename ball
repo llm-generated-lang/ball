@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""Run BALL programs: python3 ball file.rill  |  python3 ball -e '1 + 2'."""
+
+import sys
+
+from ball_lang.cli import main
+
+if __name__ == "__main__":
+    sys.exit(main())

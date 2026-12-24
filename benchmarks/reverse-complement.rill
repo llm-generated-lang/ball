@@ -1,0 +1,80 @@
+# reverse-complement benchmark from The Computer Language Benchmarks Game.
+# Usage: python3 ball benchmarks/reverse-complement.rill < input.fasta
+# Reads FASTA from stdin and writes each record's reverse complement with
+# headers preserved and sequences wrapped at 60 characters.
+# Standard output check: diff against the official revcomp-output.txt.
+
+def complement_table = empty_dict
+  |> put("A", "T") |> put("C", "G") |> put("G", "C") |> put("T", "A")
+  |> put("U", "A") |> put("M", "K") |> put("R", "Y") |> put("W", "W")
+  |> put("S", "S") |> put("Y", "R") |> put("K", "M") |> put("V", "B")
+  |> put("H", "D") |> put("D", "H") |> put("B", "V") |> put("N", "N")
+
+def is_header = fn(line) => first("", line) == ">"
+
+# Append the open record, if any, to the record list.
+def close_record = fn(st) =>
+  choose(st.open,
+    {
+      records: st.records ++ [{header: st.header, seq: st.seq}],
+      header: "",
+      seq: "",
+      open: 0
+    },
+    st)
+
+def parse_step = fn(st, line) =>
+  choose(is_header(line),
+    let closed = close_record(st) in
+    {
+      records: closed.records,
+      header: line,
+      seq: "",
+      open: 1
+    },
+    choose(st.open,
+      {
+        records: st.records,
+        header: st.header,
+        seq: st.seq ++ line,
+        open: st.open
+      },
+      st))
+
+# Reverse, uppercase, and complement a sequence.
+def reverse_complement = fn(seq) =>
+  seq
+    |> upper
+    |> reverse
+    |> chars
+    |> map(fn(c) => get(c, c, complement_table))
+    |> join("")
+
+# Split a sequence into lines of at most 60 characters.
+def wrap = fn(seq) =>
+  let n = length(seq) in
+  let count = (n + 59) / 60 in
+  map(fn(i) => take(60, drop(i * 60, seq)), range(count))
+
+def format_sequence = fn(seq) =>
+  let lines = wrap(seq) in
+  let text = join("\n", lines) in
+  choose(length(lines) > 0, text ++ "\n", "")
+
+def format_record = fn(record) =>
+  let body = format_sequence(reverse_complement(record.seq)) in
+  record.header ++ "\n" ++ body
+
+def reverse_complement_all = fn(text) =>
+  let lines = split("\n", text) in
+  let parsed = close_record(
+    foldl(parse_step, {records: [], header: "", seq: "", open: 0}, lines)) in
+  join("", map(format_record, parsed.records))
+
+def bench_main = fn(ignored) =>
+  let text = io_read_stdin_text(1) in
+  let output = reverse_complement_all(text) in
+  let printed = io_stdout(1, output) in
+  io_set_exit(0)
+
+bench_main(0)

@@ -1,0 +1,160 @@
+# regex-redux benchmark from The Computer Language Benchmarks Game.
+# Usage: python3 ball benchmarks/regex-redux.rill < regexredux-input.txt
+# Standard output check: official input gives counts then 10245, 10000, 5262.
+
+def replace_literal = fn(pat, repl, s) => join(repl, split(pat, s))
+
+# Remove FASTA description lines and all linefeed characters.
+def clean_fasta = fn(text) =>
+  join("",
+    keep(fn(line) => 1 - (first("", line) == ">"), split("\n", text)))
+
+# Lowercase DNA letters use base-5 digits a=1, c=2, g=3, t=4.  Any other
+# character gets 0 and cannot match the lowercase counting patterns.
+def char_codes =
+  put("a", 1,
+    put("c", 2,
+      put("g", 3,
+        put("t", 4, empty_dict))))
+
+def code_of_text = fn(s) =>
+  foldl(fn(acc, ch) => acc * 5 + get(ch, 0, char_codes), 0, chars(s))
+
+# Expand a position spec (a list of allowed character strings) to all
+# concrete base-5 8-mer codes it can match.
+def expand_spec = fn(spec) =>
+  foldl(fn(acc, allowed) =>
+    flatten(map(fn(prefix) =>
+      map(fn(ch) => prefix * 5 + get(ch, 0, char_codes), chars(allowed)),
+      acc)),
+    [0], spec)
+
+def make_dict = fn(codes) =>
+  foldl(fn(d, code) => put(code, 1, d), empty_dict, codes)
+
+def pattern_dict = fn(alts) =>
+  make_dict(flatten(map(expand_spec, alts)))
+
+# The official nine counting regexes, one alternative per entry.
+def counting_specs = [
+  [chars("agggtaaa"), chars("tttaccct")],
+  [["cgt", "g", "g", "g", "t", "a", "a", "a"],
+   chars("tttaccc") ++ ["acg"]],
+  [["a", "act"] ++ chars("ggtaaa"),
+   chars("tttacc") ++ ["agt", "t"]],
+  [["a", "g", "act"] ++ chars("gtaaa"),
+   chars("tttac") ++ ["agt"] ++ chars("ct")],
+  [chars("agg") ++ ["act"] ++ chars("taaa"),
+   chars("ttta") ++ ["agt"] ++ chars("cct")],
+  [chars("aggg") ++ ["acg"] ++ chars("aaa"),
+   chars("ttt") ++ ["cgt"] ++ chars("ccct")],
+  [chars("agggt") ++ ["cgt"] ++ chars("aa"),
+   chars("tt") ++ ["acg"] ++ chars("accct")],
+  [chars("agggta") ++ ["cgt"] ++ chars("a"),
+   chars("t") ++ ["acg"] ++ chars("taccct")],
+  [chars("agggtaa") ++ ["cgt"],
+   ["acg"] ++ chars("ttaccct")]
+]
+
+def counting_patterns = [
+  "agggtaaa|tttaccct",
+  "[cgt]gggtaaa|tttaccc[acg]",
+  "a[act]ggtaaa|tttacc[agt]t",
+  "ag[act]gtaaa|tttac[agt]ct",
+  "agg[act]taaa|ttta[agt]cct",
+  "aggg[acg]aaa|ttt[cgt]ccct",
+  "agggt[cgt]aa|tt[acg]accct",
+  "agggta[cgt]a|t[acg]taccct",
+  "agggtaa[cgt]|[acg]ttaccct"
+]
+
+# Encode a full 8-character window as a base-5 number.
+def window_code = fn(codes, i) =>
+  let a0 = at(i, 0, codes) in
+  let a1 = a0 * 5 + at(i + 1, 0, codes) in
+  let a2 = a1 * 5 + at(i + 2, 0, codes) in
+  let a3 = a2 * 5 + at(i + 3, 0, codes) in
+  let a4 = a3 * 5 + at(i + 4, 0, codes) in
+  let a5 = a4 * 5 + at(i + 5, 0, codes) in
+  let a6 = a5 * 5 + at(i + 6, 0, codes) in
+  a6 * 5 + at(i + 7, 0, codes)
+
+# Count left-to-right, non-overlapping regex matches (all are length 8).
+def count_matches = fn(d, windows) =>
+  let result = foldl(fn(st, code) =>
+    choose(st.skip > 0,
+      with({skip: st.skip - 1}, st),
+      choose(has(code, d),
+        {skip: 7, count: st.count + 1},
+        st)),
+    {skip: 0, count: 0}, windows) in
+  result.count
+
+# Official magic replacement patterns, one at a time in order.
+# tHa[Nt] -> <4>: [Nt] alternatives cannot overlap a following match once
+# tHat is replaced first.
+def repl_tHa = fn(s) =>
+  replace_literal("tHaN", "<4>", replace_literal("tHat", "<4>", s))
+
+# aND|caN|Ha[DS]|WaS -> <3>: three-character alternatives have no overlaps.
+def repl_three = fn(s) =>
+  replace_literal("WaS", "<3>",
+    replace_literal("HaS", "<3>",
+      replace_literal("HaD", "<3>",
+        replace_literal("caN", "<3>",
+          replace_literal("aND", "<3>", s)))))
+
+# a[NSt]|BY -> <2>: two-character alternatives have no overlaps.
+def repl_two = fn(s) =>
+  replace_literal("BY", "<2>",
+    replace_literal("at", "<2>",
+      replace_literal("aS", "<2>",
+        replace_literal("aN", "<2>", s))))
+
+# <[^>]*> -> |: only the generated <4>, <3>, <2> tokens contain brackets.
+def repl_brackets = fn(s) =>
+  replace_literal("<2>", "|",
+    replace_literal("<3>", "|",
+      replace_literal("<4>", "|", s)))
+
+# \|[^|][^|]*\| -> -: split on pipes and pair each pipe with the next one
+# when the text between them is non-empty.  A consumed closing pipe is
+# skipped and the text after it is kept.
+def repl_pipes = fn(s) =>
+  let parts = split("|", s) in
+  let k = length(parts) - 1 in
+  let result = foldl(fn(st, j) =>
+    let next_part = at(j + 1, "", parts) in
+    let can_match = (1 - st.consumed) * (j + 1 < k)
+      * (length(next_part) > 0) in
+    let chunk = choose(st.consumed,
+      next_part,
+      choose(can_match, "-", "|" ++ next_part)) in
+    let consumed = choose(st.consumed, 0, can_match) in
+    {out: st.out ++ chunk, consumed: consumed},
+    {out: at(0, "", parts), consumed: 0}, range(k)) in
+  result.out
+
+def bench_main = fn(ignored) =>
+  let input_text = io_read_stdin_text(1) in
+  let initial_length = length(input_text) in
+  let seq = clean_fasta(input_text) in
+  let code_length = length(seq) in
+  let codes = map(fn(ch) => get(ch, 0, char_codes), chars(seq)) in
+  let window_count = max(0, length(codes) - 7) in
+  let windows = map(fn(i) => window_code(codes, i), range(window_count)) in
+  let dicts = map(pattern_dict, counting_specs) in
+  let counts = par_map(fn(d) => count_matches(d, windows), dicts) in
+  let lines = map(fn(i) =>
+    at(i, "", counting_patterns) ++ " " ++ str(at(i, 0, counts)),
+    range(length(counting_patterns))) in
+  let replaced = repl_pipes(repl_brackets(repl_two(repl_three(repl_tHa(seq))))) in
+  let final_length = length(replaced) in
+  let report = join("\n", lines)
+    ++ "\n\n" ++ str(initial_length)
+    ++ "\n" ++ str(code_length)
+    ++ "\n" ++ str(final_length) ++ "\n" in
+  let printed = io_stdout(1, report) in
+  io_set_exit(0)
+
+bench_main(args)

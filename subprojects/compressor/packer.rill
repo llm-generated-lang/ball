@@ -1,0 +1,172 @@
+# packer.rill - Packer: the RLP1 byte run-length compressor and decompressor in BALL.
+#
+# Format:
+#   header "RLP1" (bytes 82, 76, 80, 49)
+#   literal run: control 0..127, then control + 1 bytes copied as-is
+#   repeat run:  control 129..255, then one byte repeated 257 - control times
+#   control 128 is invalid
+#
+# The compressor emits a repeat run for runs of three or more equal bytes and
+# flushes literal runs in chunks of up to 128 bytes.
+#
+# Usage:
+#   python3 ball subprojects/compressor/packer.rill compress notes.txt
+#   python3 ball subprojects/compressor/packer.rill decompress notes.txt.rlp [OUTPUT]
+#   python3 ball subprojects/compressor/packer.rill compress - < notes.txt > notes.rlp
+#
+# Add --force to overwrite an existing output file.  Use - for standard
+# input or standard output.
+
+def choose = fn(flag, yes, no) => at(flag, no, [no, yes])
+
+# ---------------------------------------------------------------------------
+# Byte helpers
+# ---------------------------------------------------------------------------
+
+def repeat_byte = fn(b, count) => map(fn(ignored) => b, range(count))
+
+def child_fail = fn(st, message) =>
+  with({error: message, done: 1}, st)
+
+# ---------------------------------------------------------------------------
+# Compressor
+# ---------------------------------------------------------------------------
+
+def flush_lits = fn(st) =>
+  choose(length(st.lits) == 0,
+    st,
+    with({out: [[length(st.lits) - 1] ++ st.lits] ++ st.out, lits: []}, st))
+
+def add_lit_byte = fn(st, b) =>
+  let lits = st.lits ++ [b] in
+  choose(length(lits) == 128,
+    with({out: [[127] ++ lits] ++ st.out, lits: []}, st),
+    with({lits: lits}, st))
+
+# End the current run and start a new run with next_b.
+def end_run = fn(st, next_b) =>
+  let is_repeat = st.count >= 3 in
+  let flushed = flush_lits(st) in
+  let with_repeat = with({out: [[257 - st.count, st.cur]] ++ flushed.out, lits: []}, flushed) in
+  let lit_work = choose(is_repeat, 0, st.count) in
+  let with_lits = foldl(fn(s, ignored) => add_lit_byte(s, st.cur), st, range(lit_work)) in
+  let after = choose(is_repeat, with_repeat, with_lits) in
+  with({cur: next_b, count: 1}, after)
+
+def enc_step = fn(st, b) =>
+  choose(st.active == 0,
+    with({cur: b, count: 1, active: 1}, st),
+    choose(b == st.cur,
+      choose(st.count == 128, end_run(st, b), with({count: st.count + 1}, st)),
+      end_run(st, b)))
+
+def enc_finish = fn(st) =>
+  choose(st.active == 0,
+    flush_lits(st),
+    flush_lits(end_run(st, -1)))
+
+def compress = fn(data) =>
+  let start = {out: [], lits: [], cur: -1, count: 0, active: 0} in
+  let done = foldl(enc_step, start, data) |> enc_finish in
+  [82, 76, 80, 49] ++ flatten(reverse(done.out))
+
+# ---------------------------------------------------------------------------
+# Decompressor
+# ---------------------------------------------------------------------------
+
+def has_magic = fn(data) =>
+  (length(data) >= 4)
+    * (at(0, -1, data) == 82)
+    * (at(1, -1, data) == 76)
+    * (at(2, -1, data) == 80)
+    * (at(3, -1, data) == 49)
+
+def dec_step = fn(st, idx) =>
+  choose((idx < st.i) * (1 - st.done),
+    st,
+    choose(st.done, st,
+      let control = at(st.i, -1, st.data) in
+      let n = length(st.data) in
+      choose(control < 128,
+        let count = control + 1 in
+        let start = st.i + 1 in
+        choose(start + count <= n,
+          with({
+            out: [take(count, drop(start, st.data))] ++ st.out,
+            i: start + count
+          }, st),
+          child_fail(with({i: st.i}, st), "truncated literal run at byte " ++ str(st.i))),
+        choose(control > 128,
+          let count = 257 - control in
+          choose(st.i + 1 < n,
+            let b = at(st.i + 1, 0, st.data) in
+            with({
+              out: [repeat_byte(b, count)] ++ st.out,
+              i: st.i + 2
+            }, st),
+            child_fail(with({i: st.i}, st), "truncated repeat run at byte " ++ str(st.i))),
+          child_fail(with({i: st.i}, st), "invalid control byte 128 at byte " ++ str(st.i))))))
+
+def decompress = fn(data) =>
+  choose(has_magic(data),
+    let start = {out: [], i: 4, error: "", done: 0, data: data} in
+    let st = foldl(dec_step, start, range(length(data))) in
+    let end_ok = (st.done == 0) * (st.i == length(data)) in
+    let error = choose(end_ok, "", choose(st.error != "", st.error, "truncated run")) in
+    {
+      ok: end_ok,
+      data: choose(end_ok, flatten(reverse(st.out)), []),
+      error: error
+    },
+    {ok: 0, data: [], error: "not a Packer file: missing RLP1 header"})
+
+# ---------------------------------------------------------------------------
+# Command line
+# ---------------------------------------------------------------------------
+
+def ends_with = fn(suffix, s) =>
+  let n = length(suffix) in
+  (length(s) >= n) * (drop(length(s) - n, s) == suffix)
+
+def base_name = fn(s) => last(s, split("/", s))
+
+def default_output = fn(command, input_path) =>
+  choose(input_path == "-", "-",
+    choose(command == "compress", input_path ++ ".rlp",
+      let can_strip = ends_with(".rlp", input_path) * (length(base_name(input_path)) > 4) in
+      choose(can_strip, take(length(input_path) - 4, input_path), input_path ++ ".out")))
+
+def is_flag = fn(a) => max(a == "--force", a == "-f")
+
+def pack_main = fn(cli_args) =>
+  let force = cli_args |> any(is_flag) in
+  let rest = keep(fn(a) => 1 - is_flag(a), cli_args) in
+  let command = at(0, "", rest) in
+  let input_path = at(1, "", rest) in
+  let explicit_output = at(2, "", rest) in
+  let has_input = length(rest) >= 2 in
+  let has_output = length(rest) >= 3 in
+  let command_ok = max(command == "compress", command == "decompress") in
+  let args_ok = command_ok * has_input * (length(rest) <= 3) in
+  let output_path = choose(has_output, explicit_output, default_output(command, input_path)) in
+  let bytes = io_read_bytes(args_ok, input_path) in
+  let is_compress = command == "compress" in
+  let packed = compress(bytes) in
+  let unpacked = decompress(bytes) in
+  let out_bytes = choose(is_compress, packed, unpacked.data) in
+  let op_ok = choose(is_compress, 1, unpacked.ok) in
+  let op_error = choose(is_compress, "", unpacked.error) in
+  let exists = choose(output_path == "-", 0, io_exists(output_path)) in
+  let exists_block = exists * (1 - force) in
+  let write_ok = args_ok * op_ok * (1 - exists_block) in
+  let args_message = "packer: usage: packer compress|decompress INPUT [OUTPUT] [--force]\n" in
+  let op_message = choose(is_compress, "", "packer: " ++ op_error ++ "\n") in
+  let exists_message = "packer: output exists: " ++ output_path
+    ++ " (use --force or choose another output)\n" in
+  let say_args = io_stderr(1 - args_ok, args_message) in
+  let say_op = io_stderr(args_ok * (1 - op_ok), op_message) in
+  let say_exists = io_stderr(args_ok * op_ok * exists_block, exists_message) in
+  let wrote = io_write_bytes(write_ok, output_path, out_bytes) in
+  io_set_exit(1 - write_ok)
+
+pack_main(args)

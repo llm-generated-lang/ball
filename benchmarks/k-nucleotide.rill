@@ -1,0 +1,80 @@
+# k-nucleotide benchmark from The Computer Language Benchmarks Game.
+# Usage: python3 ball benchmarks/k-nucleotide.rill < input.txt
+# Reads FASTA from stdin, extracts sequence THREE, and prints the official
+# 1-mer and 2-mer frequencies plus the counts of the five specific 6-mers.
+# Standard output check (10KB sample input):
+#   T 31.520 / A 29.600 / C 19.480 / G 19.400, then the 2-mer frequencies,
+#   then 54 GGT, 24 GGTA, 4 GGTATT, 0 GGTATTTTAATT, 0 GGTATTTTAATTTATAGT.
+
+def floor_pos = fn(x) => x - x % 1
+
+def pad_left = fn(width, text) =>
+  join("", map(fn(ignored) => "0", range(width - length(text)))) ++ text
+
+def format3 = fn(x) =>
+  let scaled = floor_pos(x * 1000.0 + 0.5) in
+  let whole = floor_pos(scaled / 1000.0) in
+  let frac = scaled - whole * 1000.0 in
+  str(whole) ++ "." ++ pad_left(3, str(frac))
+
+# Extract the lines of the ">THREE" FASTA record in one branchless fold.
+def seq_step = fn(st, line) =>
+  let hdr = (length(line) > 0) * (at(0, "", line) == ">") in
+  let is_three = hdr * (take(6, line) == ">THREE") in
+  let found = max(st.found, is_three) in
+  let done = max(st.done, hdr * (1 - is_three) * found) in
+  let body = (1 - hdr) * found * (1 - done) in
+  {
+    found: found,
+    done: done,
+    parts: choose(body, st.parts ++ [trim(line)], st.parts)
+  }
+
+def extract_three = fn(text) =>
+  let st = foldl(seq_step, {found: 0, done: 0, parts: []}, split("\n", text)) in
+  upper(join("", st.parts))
+
+# Count all k-mers for one reading frame by updating a dict.
+def count_kmers = fn(k, cs) =>
+  let n = length(cs) in
+  foldl(fn(d, i) =>
+    let kmer = join("", map(fn(j) => at(i + j, "", cs), range(k))) in
+    put(kmer, get(kmer, 0, d) + 1, d),
+    empty_dict, range(max(0, n - k + 1)))
+
+def base_val = fn(ch) =>
+  (ch == "A") * 0 + (ch == "C") * 1 + (ch == "G") * 2 + (ch == "T") * 3
+
+def kmer_code = fn(s) =>
+  foldl(fn(acc, ch) => acc * 4 + base_val(ch), 0, chars(s))
+
+# Descending count, then ascending k-mer code (lexicographic order).
+def freq_lines = fn(k, cs) =>
+  let n = length(cs) in
+  let total = max(1, n - k + 1) in
+  let rows = items(count_kmers(k, cs)) in
+  let ordered = sort_by(fn(it) => 0 - it.value * 1000000 + kmer_code(it.key), rows) in
+  map(fn(it) => it.key ++ " " ++ format3(100.0 * it.value / total), ordered)
+
+# Count overlapping occurrences of one fixed k-mer.
+def count_pattern = fn(pattern, cs) =>
+  let p = chars(pattern) in
+  let k = length(p) in
+  let n = length(cs) in
+  foldl(fn(acc, i) =>
+    acc + all(fn(j) => at(i + j, "", cs) == at(j, "", p), range(k)),
+    0, range(max(0, n - k + 1)))
+
+def patterns = ["GGT", "GGTA", "GGTATT", "GGTATTTTAATT", "GGTATTTTAATTTATAGT"]
+
+def bench_main = fn(ignored) =>
+  let seq = extract_three(io_read_stdin_text(1)) in
+  let cs = chars(seq) in
+  let block1 = join("\n", freq_lines(1, cs)) in
+  let block2 = join("\n", freq_lines(2, cs)) in
+  let counts = map(fn(pat) => str(count_pattern(pat, cs)) ++ "\t" ++ pat, patterns) in
+  let out = block1 ++ "\n\n" ++ block2 ++ "\n\n" ++ join("\n", counts) ++ "\n" in
+  let printed = io_stdout(1, out) in
+  io_set_exit(0)
+
+bench_main(1)

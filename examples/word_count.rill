@@ -1,0 +1,20 @@
+# Count words and show the most common first.
+#
+# A dict is immutable: put returns a new dict.  foldl is the only repetition.
+
+def text = "the quick brown fox jumps over the lazy dog the fox"
+
+def bump = fn(counts, word) =>
+  put(word, get(word, 0, counts) + 1, counts)
+
+def line = fn(item) =>
+  item.key ++ ": " ++ str(item.value)
+
+text
+  |> lower
+  |> split(" ")
+  |> foldl(bump, empty_dict)
+  |> items
+  |> sort_by(fn(item) => -item.value)
+  |> map(line)
+  |> join("\n")

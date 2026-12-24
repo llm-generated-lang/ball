@@ -1,0 +1,3 @@
+# Allow all online CPU threads per benchmark process.
+?thread_limit = 0
+?hardened = 1

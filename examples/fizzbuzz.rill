@@ -1,0 +1,18 @@
+# FizzBuzz with no if and no loop.
+#
+# Comparisons return 1 (yes) or 0 (no).  Arithmetic combines those numbers,
+# and range(n) / map / join do the repetition.  range(0) is the empty list,
+# so copies(text, 0) is "" without any branch.
+
+def copies = fn(text, count) =>
+  join("", map(fn(ignored) => text, range(count)))
+
+def word = fn(n) =>
+  let fizz = n % 3 == 0 in
+  let buzz = n % 5 == 0 in
+  let plain = 1 - min(1, fizz + buzz) in
+  copies("Fizz", fizz) ++ copies("Buzz", buzz) ++ copies(str(n), plain)
+
+range(100)
+  |> map(fn(i) => word(i + 1))
+  |> join("\n")

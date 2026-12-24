@@ -1,0 +1,82 @@
+# fannkuch-redux benchmark from The Computer Language Benchmarks Game.
+# Usage: python3 ball benchmarks/fannkuch-redux.rill [N]
+# Standard output check: N=7 gives 228 and Pfannkuchen(7) = 16
+
+def set_at = fn(xs, idx, value) =>
+  take(idx, xs) ++ [value] ++ drop(idx + 1, xs)
+
+def rotate_prefix = fn(xs, k) =>
+  let prefix = take(k + 1, xs) in
+  drop(1, prefix) ++ take(1, prefix) ++ drop(k + 1, xs)
+
+def flip_state = fn(st) =>
+  choose(st.done, st,
+    choose(first(0, st.perm) == 0,
+      with({done: 1}, st),
+      let top = first(0, st.perm) + 1 in
+      with({
+        perm: reverse(take(top, st.perm)) ++ drop(top, st.perm),
+        count: st.count + 1
+      }, st)))
+
+def flips = fn(perm, bound) =>
+  let result = foldl(fn(st, ignored) => flip_state(st),
+    {perm: perm, count: 0, done: 0}, range(bound)) in
+  result.count
+
+def count_perms = fn(n) =>
+  foldl(fn(acc, k) => acc * k, 1, map(fn(i) => i + 1, range(n)))
+
+# Tompkins-Paige permutation order: rotate a prefix and borrow the counter.
+def advance_perm = fn(st) =>
+  foldl(fn(acc, ignored) =>
+    choose(acc.stop, acc,
+      choose(acc.r >= st.n, with({stop: 1}, acc),
+        let p = rotate_prefix(acc.perm1, acc.r) in
+        let c = at(acc.r, 0, acc.count) - 1 in
+        let cs = set_at(acc.count, acc.r, c) in
+        let rr = choose(c > 0, acc.r, acc.r + 1) in
+        {perm1: p, count: cs, r: rr, stop: choose(c > 0, 1, 0)})),
+    {perm1: st.perm1, count: st.count, r: st.r, stop: 0},
+    range(st.n + 1))
+
+def perm_step = fn(st, ignored) =>
+  let count = flips(st.perm1, st.bound) in
+  let checksum = st.checksum + st.sign * count in
+  let best = max(st.best, count) in
+  let next = advance_perm(st) in
+  let counts = map(fn(i) =>
+    choose((i > 0) * (i < next.r), i + 1, at(i, 0, next.count)),
+    range(st.n)) in
+  {
+    perm1: next.perm1,
+    count: counts,
+    r: 1,
+    n: st.n,
+    bound: st.bound,
+    checksum: checksum,
+    best: best,
+    sign: 0 - st.sign
+  }
+
+def bench_main = fn(cli_args) =>
+  let n = max(1, num(first("7", cli_args))) in
+  let total = count_perms(n) in
+  let bound = n * n * 2 + 4 in
+  let start_counts = map(fn(i) => choose(i == 0, 0, i + 1), range(n)) in
+  let start = {
+    perm1: range(n),
+    count: start_counts,
+    r: 1,
+    n: n,
+    bound: bound,
+    checksum: 0,
+    best: 0,
+    sign: 1
+  } in
+  let end = foldl(perm_step, start, range(total)) in
+  let printed = io_stdout(1, str(end.checksum) ++ "\nPfannkuchen(" ++ str(n)
+    ++ ") = " ++ str(end.best) ++ "\n") in
+  io_set_exit(0)
+
+bench_main(args)

@@ -1,0 +1,162 @@
+# pidigits benchmark from The Computer Language Benchmarks Game.
+# Usage: python3 ball benchmarks/pidigits.rill [N]
+# Standard output check: N=27 gives the first 27 digits of pi, 10 per line.
+#
+# The spigot state q, r, t, n, l is arbitrary precision.  BALL numbers are
+# IEEE-754 doubles, so big integers live in pure BALL as little-endian lists
+# of base-10^9 limbs.  Every operation is loopless and branchless.
+
+def base = 1000000000
+
+# -- unsigned magnitude operations on little-endian limb lists -------------
+
+def norm = fn(xs) =>
+  let n = length(xs) in
+  let kept = foldl(fn(acc, i) =>
+    max(acc, (i + 1) * (at(i, 0, xs) != 0)), 0, range(n)) in
+  take(kept, xs)
+
+def mag_cmp = fn(a, b) =>
+  let n = max(length(a), length(b)) in
+  foldl(fn(acc, i) =>
+    let d = at(i, 0, a) - at(i, 0, b) in
+    choose(d != 0, choose(d > 0, 1, -1), acc),
+    0, range(n))
+
+def mag_add = fn(a, b) =>
+  let n = max(length(a), length(b)) in
+  let st = foldl(fn(st, i) =>
+    let s = at(i, 0, a) + at(i, 0, b) + st.carry in
+    let d = s % base in
+    {digits: [d] ++ st.digits, carry: (s - d) / base},
+    {digits: [], carry: 0}, range(n)) in
+  norm(reverse(st.digits) ++ [st.carry])
+
+def mag_sub = fn(a, b) =>
+  let n = max(length(a), length(b)) in
+  let st = foldl(fn(st, i) =>
+    let s = at(i, 0, a) - at(i, 0, b) - st.borrow in
+    let neg = s < 0 in
+    let d = s + base * neg in
+    {digits: [d] ++ st.digits, borrow: neg},
+    {digits: [], borrow: 0}, range(n)) in
+  norm(reverse(st.digits))
+
+def mag_mul_small = fn(a, m) =>
+  let n = length(a) in
+  let st = foldl(fn(st, i) =>
+    let t = at(i, 0, a) * m + st.carry in
+    let d = t % base in
+    {digits: [d] ++ st.digits, carry: (t - d) / base},
+    {digits: [], carry: 0}, range(n)) in
+  norm(reverse(st.digits) ++ [st.carry])
+
+# -- signed big integers ---------------------------------------------------
+
+def s_norm = fn(sign, mag) =>
+  let m = norm(mag) in
+  let nz = length(m) > 0 in
+  {s: sign * nz, m: m}
+
+def s_zero = {s: 0, m: []}
+def s_pos1 = {s: 1, m: [1]}
+
+def s_neg = fn(a) => {s: 0 - a.s, m: a.m}
+
+def s_add = fn(a, b) =>
+  let same = a.s == b.s in
+  let sum_mag = mag_add(a.m, b.m) in
+  let a_ge = mag_cmp(a.m, b.m) >= 0 in
+  let big = choose(a_ge, a.m, b.m) in
+  let small = choose(a_ge, b.m, a.m) in
+  let diff_mag = mag_sub(big, small) in
+  let diff_sign = choose(a_ge, a.s, b.s) in
+  choose(same, s_norm(a.s, sum_mag), s_norm(diff_sign, diff_mag))
+
+def s_sub = fn(a, b) => s_add(a, s_neg(b))
+
+def s_mul_small = fn(a, m) => s_norm(a.s, mag_mul_small(a.m, m))
+
+def s_cmp = fn(a, b) =>
+  let mag = mag_cmp(a.m, b.m) in
+  choose(a.s == b.s, a.s * mag, choose(a.s > b.s, 1, -1))
+
+# Quotient of a non-negative big integer by a positive big integer.
+# The spigot quotient is always in 0..9, so four binary-search steps over
+# [0, 16) are enough.
+def quot4 = fn(num, den) =>
+  let end = foldl(fn(st, ignored) =>
+    let sum = st.lo + st.hi in
+    let mid = (sum - (sum % 2)) / 2 in
+    let le = mag_cmp(mag_mul_small(den, mid), num) <= 0 in
+    {lo: choose(le, mid, st.lo), hi: choose(le, st.hi, mid)},
+    {lo: 0, hi: 16}, range(4)) in
+  end.lo
+
+# -- spigot step -----------------------------------------------------------
+
+def step = fn(st, ignored) =>
+  let q = st.q in
+  let r = st.r in
+  let t = st.t in
+  let k = st.k in
+  let m = st.m in
+  let x = st.x in
+  let mt = s_mul_small(t, m) in
+  let lhs = s_sub(s_add(s_mul_small(q, 4), r), t) in
+  let out = s_cmp(lhs, mt) < 0 in
+
+  # extract a digit branch
+  let q_o = s_mul_small(q, 10) in
+  let r_o = s_mul_small(s_sub(r, mt), 10) in
+  let three_q_r = s_add(s_mul_small(q, 3), r) in
+  let num_o = s_mul_small(three_q_r, 10) in
+  let base_o = s_mul_small(t, 10 * m) in
+  let rem_o = s_sub(num_o, base_o) in
+  let m_o = quot4(rem_o.m, t.m) in
+  let take_digit = out * (st.printed < st.n) in
+  let digits_o = choose(take_digit, st.digits ++ [m], st.digits) in
+  let printed_o = st.printed + take_digit in
+  let out_state = {q: q_o, r: r_o, t: t, k: k, m: m_o, x: x,
+                   n: st.n, digits: digits_o, printed: printed_o} in
+
+  # produce a new term branch
+  let q_i = s_mul_small(q, k) in
+  let two_q_r = s_add(s_mul_small(q, 2), r) in
+  let r_i = s_mul_small(two_q_r, x) in
+  let t_i = s_mul_small(t, x) in
+  let num_i = s_add(s_mul_small(q, 7 * k + 2), s_mul_small(r, x)) in
+  let m_i = quot4(num_i.m, t_i.m) in
+  let in_state = {q: q_i, r: r_i, t: t_i, k: k + 1, m: m_i, x: x + 2,
+                  n: st.n, digits: st.digits, printed: st.printed} in
+
+  choose(out, out_state, in_state)
+
+# -- output format ---------------------------------------------------------
+
+def copies = fn(text, count) =>
+  join("", map(fn(ignored) => text, range(count)))
+
+def digits_text = fn(ds) =>
+  ds |> map(fn(d) => str(d)) |> join("")
+
+def format_lines = fn(ds, n) =>
+  let line_count = ((n + 9) - ((n + 9) % 10)) / 10 in
+  let lines = map(fn(l) =>
+    let chunk = take(10, drop(l * 10, ds)) in
+    let count = min(n, (l + 1) * 10) in
+    digits_text(chunk) ++ copies(" ", 10 - length(chunk))
+      ++ "\t:" ++ str(count),
+    range(line_count)) in
+  join("\n", lines) ++ "\n"
+
+def bench_main = fn(cli_args) =>
+  let n = max(1, num(first("27", cli_args))) in
+  let start = {q: s_pos1, r: s_zero, t: s_pos1, k: 1, m: 3, x: 3,
+               n: n, digits: [], printed: 0} in
+  let end = foldl(step, start, range(5 * n + 10)) in
+  let text = format_lines(end.digits, n) in
+  let wrote = io_stdout(1, text) in
+  io_set_exit(0)
+
+bench_main(args)

@@ -1,0 +1,68 @@
+# binary-trees benchmark from The Computer Language Benchmarks Game.
+# Usage: python3 ball benchmarks/binary-trees.rill [N]
+# Standard output check: N=10 gives the official stretch, depth, and long-lived checks.
+
+def min_depth = 4
+
+# A leaf is a node with is_leaf = 1 and dummy child fields. A node is a record
+# with two child pointers. Trees are built bottom-up with one fold per level.
+def leaf = {is_leaf: 1, left: 0, right: 0}
+
+def make_tree = fn(depth) =>
+  foldl(fn(node, ignored) => {is_leaf: 0, left: node, right: node},
+    leaf, range(depth))
+
+# Number of nodes in a complete tree of the given depth: 2^(depth + 1) - 1.
+def node_bound = fn(depth) =>
+  foldl(fn(acc, ignored) => acc * 2 + 1, 0, range(depth + 1))
+
+# Iterative item check with an explicit work stack, since BALL has no recursion.
+def item_check = fn(tree, bound) =>
+  let end = foldl(fn(st, ignored) =>
+    choose(st.empty, st,
+      let node = first(leaf, st.stack) in
+      let rest = drop(1, st.stack) in
+      let next_stack = choose(node.is_leaf,
+        rest,
+        [node.left, node.right] ++ rest) in
+      {stack: next_stack, count: st.count + 1,
+       empty: length(next_stack) == 0}),
+    {stack: [tree], count: 0, empty: 0}, range(bound)) in
+  end.count
+
+def pow2 = fn(exponent) =>
+  foldl(fn(acc, ignored) => acc * 2, 1, range(exponent))
+
+def trees_check = fn(depth, iterations) =>
+  let bound = node_bound(depth) in
+  foldl(fn(acc, ignored) =>
+    acc + item_check(make_tree(depth), bound)
+        + item_check(make_tree(depth), bound),
+    0, range(iterations))
+
+def bench_main = fn(cli_args) =>
+  let n = max(1, num(first("10", cli_args))) in
+  let max_depth = max(n, min_depth + 2) in
+  let stretch_depth = max_depth + 1 in
+  let stretch_check = item_check(make_tree(stretch_depth),
+    node_bound(stretch_depth)) in
+  let long_lived = make_tree(max_depth) in
+  let depths = keep(fn(depth) =>
+    (depth >= min_depth) * (depth <= max_depth)
+      * ((depth - min_depth) % 2 == 0), range(max_depth + 1)) in
+  let depth_lines = par_map(fn(depth) =>
+    let iterations = pow2(max_depth - depth + min_depth) in
+    let check = trees_check(depth, iterations) in
+    str(iterations) ++ "\t trees of depth " ++ str(depth)
+      ++ "\t check: " ++ str(check) ++ "\n",
+    depths) in
+  let text = "stretch tree of depth " ++ str(stretch_depth)
+      ++ "\t check: " ++ str(stretch_check) ++ "\n"
+    ++ join("", depth_lines)
+    ++ "long lived tree of depth " ++ str(max_depth)
+      ++ "\t check: " ++ str(item_check(long_lived, node_bound(max_depth)))
+      ++ "\n" in
+  let printed = io_stdout(1, text) in
+  io_set_exit(0)
+
+bench_main(args)
