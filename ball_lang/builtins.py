@@ -361,6 +361,11 @@ def make_builtins(apply, host=None, governor=None):
         need_string(path, "io_chmod")
         return float(host.chmod(flag, path, need_int(mode, "io_chmod")))
 
+    def _io_mkdir(flag, path):
+        need_number(flag, "io_mkdir")
+        need_string(path, "io_mkdir")
+        return float(host.mkdir(flag, path))
+
     def _io_read_stdin_text(flag):
         need_number(flag, "io_read_stdin_text")
         try:
@@ -571,6 +576,7 @@ def make_builtins(apply, host=None, governor=None):
         "io_write_text": Builtin("io_write_text", 3, _io_write_text),
         "io_exists": Builtin("io_exists", 1, _io_exists),
         "io_chmod": Builtin("io_chmod", 3, _io_chmod),
+        "io_mkdir": Builtin("io_mkdir", 2, _io_mkdir),
         "io_read_stdin_text": Builtin("io_read_stdin_text", 1, _io_read_stdin_text),
         "io_stdout": Builtin("io_stdout", 2, _io_stdout),
         "io_stderr": Builtin("io_stderr", 2, _io_stderr),

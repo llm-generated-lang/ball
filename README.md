@@ -46,15 +46,17 @@ python3 -m unittest discover -s tests -v
 
 ### Subprojects
 
-Three subgoals have first working slices, and all three are written in BALL.
-The compiler is called **bounce**, the editor is called **Rill**, and the
-compressor is called **Packer**. Each is a separate repository under the
+Three subgoals have first working slices, and all are written in BALL. The
+compiler is called **bounce**, the editor is called **Rill**, and the
+compressor is called **Packer**. The build tool **ball-build** is also a BALL
+subproject. Each is a separate repository under the
 [`llm-generated-lang`](https://github.com/orgs/llm-generated-lang) org and is
 linked here as a git submodule at the same path:
 
 - [bounce](https://github.com/llm-generated-lang/bounce): compiler at `subprojects/compiler`
 - [Rill](https://github.com/llm-generated-lang/rill): editor at `subprojects/editor`
 - [Packer](https://github.com/llm-generated-lang/packer): compressor at `subprojects/compressor`
+- [ball-build](https://github.com/llm-generated-lang/ball-build): build tool at `subprojects/build`
 
 Clone with submodules to get them:
 
@@ -88,19 +90,22 @@ python3 ball subprojects/compressor/packer.rill compress notes.txt
 python3 ball subprojects/compressor/packer.rill decompress notes.txt.rlp notes.restored.txt
 ```
 
-The compiler, editor, and compressor sources all live under `subprojects/`.
+The compiler, editor, compressor, and build tool sources live under `subprojects/`.
 The Python code in `ball_lang/host.py` only supplies the terminal and host
 I/O; it does not contain any editor, compiler, or codec logic.
 
 ### Build BALL programs
 
-`ball-build` compiles native targets listed in `ball.build`:
+`ball-build` compiles native targets listed in `ball.build`. The tool is
+written in BALL at `subprojects/build/build.rill`. The root `ball-build`
+command starts that program with the BALL CLI:
 
 ```
 python3 ball-build
 python3 ball-build build/fizzbuzz
 python3 ball-build --list
 python3 ball-build --file path/to/ball.build TARGET
+python3 ball subprojects/build/build.rill --list
 ```
 
 Each line in a `ball.build` file has the form
@@ -441,6 +446,7 @@ edge of the pure language:
 | `io_write_text(flag, path, text)` | `1` on success, `0` on failure; only writes when `flag` is not `0` |
 | `io_exists(path)` | `1` if the path exists, else `0` |
 | `io_chmod(flag, path, mode)` | `1` on success, `0` on failure; changes file permission bits when `flag` is not `0` |
+| `io_mkdir(flag, path)` | `1` on success, `0` on failure; creates a directory when `flag` is not `0` |
 | `io_read_stdin_text(flag)` | all of standard input as text, or `""` when `flag` is `0` |
 | `io_stdout(flag, text)` | write text to standard output when `flag` is not `0` |
 | `io_stderr(flag, text)` | write text to standard error when `flag` is not `0` |
@@ -479,7 +485,7 @@ raise a runtime error with a line and column when a value has the wrong shape.
 
 ```
 ball                  command-line entry point
-ball-build            build tool for native BALL programs; reads ball.build
+ball-build            launcher for the BALL build subproject; reads ball.build
 ball_lang/lexer.py    tokens; reserves loop and branch words
 ball_lang/parser.py   AST and recursive-descent parser
 ball_lang/values.py   runtime values, display, equality
@@ -488,8 +494,8 @@ ball_lang/host.py     Python host for arguments, I/O, and terminal
 ball_lang/includes.py top-level ?include expansion for source files
 ball_lang/runtime.py  evaluator and operators
 ball_lang/cli.py      argument handling and host lifecycle
-ball_lang/build.py    manifest parser and native build runner
 examples/             FizzBuzz, word count, and sales receipt
+subprojects/build/    ball-build submodule: manifest build tool written in BALL
 subprojects/compiler/ bounce submodule: compiler, ballc C bootstrap, stack VM, x86-64 ELF backend, linker, and rillh headers in BALL
 subprojects/editor/   Rill submodule: full-screen terminal editor written in BALL
 subprojects/compressor/ Packer submodule: RLP1 compressor and decompressor written in BALL

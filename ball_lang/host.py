@@ -107,6 +107,15 @@ class Host:
             return 0
         return 1
 
+    def mkdir(self, flag, path):
+        if not self._flag(flag):
+            return 0
+        try:
+            Path(path).mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return 0
+        return 1
+
     def stdout(self, flag, text):
         if self._flag(flag) and text:
             sys.stdout.write(text)

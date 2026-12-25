@@ -7,3 +7,6 @@
 [submodule "subprojects/compressor"]
 	path = subprojects/compressor
 	url = https://github.com/llm-generated-lang/packer.git
+[submodule "subprojects/build"]
+	path = subprojects/build
+	url = https://github.com/llm-generated-lang/ball-build.git
