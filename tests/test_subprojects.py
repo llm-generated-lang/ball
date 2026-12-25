@@ -879,6 +879,26 @@ class TestEditorTerminal(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf-8"), "Xhello")
             self.assertIn(b"Save as:", output)
 
+    def test_rill_syntax_highlighting(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "sample.rill"
+            path.write_text(
+                '# note\ndef x = "hi"\n42 + x\n', encoding="utf-8"
+            )
+            rc, output = self.run_editor([str(path)], [b"\x11"])
+            self.assertEqual(rc, 0, f"editor did not exit; output={output[-300:]!r}")
+            self.assertIn(b"\x1b[38;5;244m# note", output)
+            self.assertIn(b"\x1b[38;5;39mdef", output)
+            self.assertIn(b"\x1b[38;5;114m\"hi\"", output)
+            self.assertIn(b"\x1b[38;5;214m42", output)
+
+            plain = Path(td) / "sample.txt"
+            plain.write_text('# note\ndef x = "hi"\n42 + x\n', encoding="utf-8")
+            rc, output = self.run_editor([str(plain)], [b"\x11"])
+            self.assertEqual(rc, 0, f"editor did not exit; output={output[-300:]!r}")
+            self.assertNotIn(b"\x1b[38;5;39mdef", output)
+            self.assertNotIn(b"\x1b[38;5;114m\"hi\"", output)
+
     def test_new_file_prompts_for_name_and_saves(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "new.txt"

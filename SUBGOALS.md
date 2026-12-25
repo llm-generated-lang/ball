@@ -122,6 +122,8 @@ Features:
   Ctrl-C copies it; Ctrl-V pastes below the current line.
 - Ctrl-F searches and Ctrl-R replaces all matches; Ctrl-G goes to a line.
 - Settings toggle tab-to-spaces, auto indent, and line numbers.
+- Rill source files get syntax highlighting for comments, strings, keywords,
+  numbers, and operators.
 - Ctrl-L redraws. The view scrolls in both directions and follows a terminal
   resize on the next key.
 

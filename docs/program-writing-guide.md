@@ -519,5 +519,5 @@ easy to test without I/O.
 
 - [Root README](../README.md): language reference, builtins, and subprojects
 - [SUBGOALS.md](../SUBGOALS.md): compiler, editor, and compressor slices
-- `examples/`: FizzBuzz, word count, and sales receipt programs
+- `examples/`: hello world, FizzBuzz, word count, and sales receipt programs
 - `subprojects/build/build.rill`: a complete BALL CLI tool

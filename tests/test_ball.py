@@ -610,6 +610,12 @@ class TestIncludes(BallTestCase):
 
 
 class TestExamples(BallTestCase):
+    def test_hello_world_example(self):
+        self.assertEqual(
+            display(run_file(EXAMPLES / "hello_world.rill"), top=True),
+            "Hello, World!",
+        )
+
     def test_fizzbuzz_example(self):
         expected = []
         for n in range(1, 101):

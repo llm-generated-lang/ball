@@ -34,6 +34,7 @@ those choices easy to inspect and compare.
 BALL needs Python 3.10 or newer and no extra packages.
 
 ```
+python3 ball examples/hello_world.rill
 python3 ball examples/fizzbuzz.rill
 python3 ball examples/word_count.rill
 python3 ball examples/sales.rill
@@ -494,7 +495,7 @@ ball_lang/host.py     Python host for arguments, I/O, and terminal
 ball_lang/includes.py top-level ?include expansion for source files
 ball_lang/runtime.py  evaluator and operators
 ball_lang/cli.py      argument handling and host lifecycle
-examples/             FizzBuzz, word count, and sales receipt
+examples/             Hello world, FizzBuzz, word count, and sales receipt
 subprojects/build/    ball-build submodule: manifest build tool written in BALL
 subprojects/compiler/ bounce submodule: compiler, ballc C bootstrap, stack VM, x86-64 ELF backend, linker, and rillh headers in BALL
 subprojects/editor/   Rill submodule: full-screen terminal editor written in BALL
