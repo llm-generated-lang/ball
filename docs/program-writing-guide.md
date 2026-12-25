@@ -177,10 +177,38 @@ Keep flags as `0` or `1`. `keep`, `any`, and `all` treat any non-zero value
 as yes. `choose` is stricter: it selects the first value only when its flag
 truncates to `1`.
 
-### `choose` evaluates both sides
+### Selecting a value with `choose`
 
-`choose(flag, yes, no)` is an expression, not a lazy conditional. Both
-arguments are evaluated before selection. Use it for pure values:
+`choose(flag, yes, no)` returns `yes` or `no`. It is a normal function, not
+a branch. It takes three arguments and returns one value.
+
+In logic terms, `choose` is a conditional selector. With a 0/1 flag and 0/1
+values, it is the usual if-then-else operation. It equals
+`(flag AND yes) OR (NOT flag AND no)`. With those 0/1 values, the BALL form is
+`max(flag * yes, (1 - flag) * no)`. In hardware, it acts like a switch between
+two inputs, called a multiplexer.
+
+Branchless does not mean that `choose` contains no conditional logic. BALL
+calls itself branchless because the source has no branch control flow. The
+host still tests the flag inside `choose` to select one value.
+
+```ball
+choose(1, "on", "off")     # "on"
+choose(0, "on", "off")     # "off"
+```
+
+Rules:
+
+- `flag` must be a finite number. A string, list, record, function, or
+  non-finite number gives a runtime error.
+- The flag is truncated toward zero. The result selects `yes` only when it
+  equals `1`. Thus any flag in the range from `1` up to but not including `2`
+  selects `yes`, including `1` and `1.9`. Values such as `0`, `-1`, and `2`
+  select `no`.
+- `yes` and `no` can be any values. They do not need the same type.
+- Both `yes` and `no` are evaluated before selection. `choose` is eager.
+
+Use a comparison as the flag:
 
 ```ball
 def label = fn(score) =>
@@ -188,14 +216,34 @@ def label = fn(score) =>
   choose(passed, "pass", "fail")
 ```
 
-Never put an effectful call only inside one branch of `choose`. Instead,
-compute a guard flag and pass the same flag to the effectful builtin:
+Use nested calls for more than two choices:
+
+```ball
+def size_word = fn(n) =>
+  choose(n > 10, "large",
+    choose(n > 3, "medium", "small"))
+```
+
+Because `flag` is truncated, `choose(flag > 0, yes, no)` is not the same as
+`choose(flag, yes, no)` when `flag` can be larger than `1`. Use
+`choose(flag > 0, yes, no)`, or use `min(1, flag)` to clamp the flag first.
+
+Never put an effectful call only inside one branch of `choose`. Both sides
+run. Instead, compute a guard flag and pass the same flag to the effectful
+builtin:
 
 ```ball
 # Wrong: io_write_text runs even when flag is 0 if the call is evaluated.
 # Right: the builtin receives the guard flag.
 def write_if = fn(flag, path, text) =>
   io_write_text(flag, path, text)
+```
+
+`choose` is also useful for safe values when a check controls another value:
+
+```ball
+def head_or_zero = fn(xs) =>
+  choose(length(xs) > 0, first(0, xs), 0)
 ```
 
 Use `max(flag_a, flag_b)` for OR and `flag_a * flag_b` for AND on 0/1 values.

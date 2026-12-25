@@ -430,8 +430,17 @@ fixed and known; use a dict when the keys come from data.
 ### Numbers
 
 `abs(x)`, `min(a, b)`, `max(a, b)`, and `not(x)` (`1` when `x` is `0`, else
-`0`). `choose(flag, yes, no)` selects `yes` when `flag` truncates to `1`, else
-`no`. It evaluates both `yes` and `no` before it selects.
+`0`). `choose(flag, yes, no)` returns `yes` when `flag` is a finite number that
+truncates toward zero to `1`; otherwise it returns `no`. So any flag from `1`
+up to but not including `2` selects `yes` (for example `1` and `1.9`), while
+`0`, `-1`, and `2` select `no`. A non-number or non-finite flag is a runtime
+error. `yes` and `no` can be any values and can have different types. Both
+are evaluated before selection, so `choose` is eager. In logic terms, `choose`
+is a conditional selector: with a 0/1 flag and 0/1 values, it is if-then-else
+and equals `(flag AND yes) OR (NOT flag AND no)`; in hardware, it acts like a
+switch between two inputs (a multiplexer). "Branchless" means the source has
+no branch control flow, not that selection has no condition. See the writing
+guide for flag rules, the logical view, nesting, and effect gating.
 
 ### Host interface
 
