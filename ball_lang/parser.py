@@ -34,6 +34,8 @@ class Var:
     name: str
     line: int
     col: int
+    depth: int = -1
+    global_ref: bool = False
 
 
 @dataclass

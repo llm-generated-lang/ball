@@ -29,7 +29,11 @@ class Builtin:
 
     def extend(self, arg):
         """Apply one argument; return a waiting builtin or the final value."""
-        new_args = self.args + (arg,)
+        args = self.args
+        if not args:
+            new_args = (arg,)
+        else:
+            new_args = args + (arg,)
         if len(new_args) == self.arity:
             return self.impl(*new_args)
         return Builtin(self.name, self.arity, self.impl, new_args)
@@ -39,7 +43,7 @@ class Record:
     __slots__ = ("fields",)
 
     def __init__(self, fields):
-        self.fields = dict(fields)
+        self.fields = fields if type(fields) is dict else dict(fields)
 
 
 class BallDict:
@@ -50,7 +54,7 @@ class BallDict:
 
 
 class Env:
-    """An immutable chain of name -> value frames."""
+    """An immutable global frame of name -> value bindings."""
 
     __slots__ = ("values", "parent")
 
@@ -61,14 +65,34 @@ class Env:
     def lookup(self, name):
         env = self
         while env is not None:
-            if name in env.values:
-                return env.values[name]
+            values = env.values
+            if name in values:
+                return values[name]
+            env = env.parent
+        raise KeyError(name)
+
+
+class LocalEnv:
+    """An immutable single-binding lexical frame."""
+
+    __slots__ = ("parent", "name", "value")
+
+    def __init__(self, parent, name, value):
+        self.parent = parent
+        self.name = name
+        self.value = value
+
+    def lookup(self, name):
+        env = self
+        while env is not None:
+            if env.name == name:
+                return env.value
             env = env.parent
         raise KeyError(name)
 
 
 def is_number(value):
-    return isinstance(value, float)
+    return type(value) is float
 
 
 def type_name(value):
@@ -88,10 +112,11 @@ def type_name(value):
 
 
 def values_equal(a, b):
-    if isinstance(a, float) and isinstance(b, float):
-        return a == b
-    if isinstance(a, str) and isinstance(b, str):
-        return a == b
+    ta = type(a)
+    if ta is float:
+        return type(b) is float and a == b
+    if ta is str:
+        return type(b) is str and a == b
     if isinstance(a, tuple) and isinstance(b, tuple):
         return len(a) == len(b) and all(values_equal(x, y) for x, y in zip(a, b))
     if isinstance(a, Record) and isinstance(b, Record):

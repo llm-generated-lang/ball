@@ -14,12 +14,12 @@ import subprocess
 
 from .errors import BallError
 from .host import Host
-from .values import Builtin, Closure, Record, BallDict, is_number, type_name, display
+from .values import Builtin, Closure, Env, LocalEnv, Record, BallDict, is_number, type_name, display
 
 MAX_RANGE = 10_000_000
 
 
-def make_builtins(apply, host=None, governor=None):
+def make_builtins(apply, host=None, governor=None, evaluate=None):
     """Build the builtin bindings. `apply` applies a BALL function to a value."""
     if host is None:
         host = Host()
@@ -97,8 +97,17 @@ def make_builtins(apply, host=None, governor=None):
     # -- mapping and folding ------------------------------------------------
 
     def _map(f, xs):
+        kind = type(f)
+        if type(xs) is not tuple:
+            need_list(xs, "map")
+        if kind is Closure and len(f.params) == 1:
+            p = f.params[0]
+            base, body = f.env, f.body
+            return tuple(body(LocalEnv(base, p, x)) for x in xs)
+        if kind is Builtin and f.arity == 1 and not f.args:
+            impl = f.impl
+            return tuple(impl(x) for x in xs)
         need_func(f, "map")
-        need_list(xs, "map")
         return tuple(apply(f, x) for x in xs)
 
     def _par_map(f, xs):
@@ -107,44 +116,94 @@ def make_builtins(apply, host=None, governor=None):
         return tuple(apply(f, x) for x in xs)
 
     def _keep(pred, xs):
-        need_func(pred, "keep")
-        need_list(xs, "keep")
+        kind = type(pred)
+        if type(xs) is not tuple:
+            need_list(xs, "keep")
         out = []
+        if kind is Closure and len(pred.params) == 1:
+            p = pred.params[0]
+            base, body = pred.env, pred.body
+            for x in xs:
+                if need_indicator(body(LocalEnv(base, p, x)), "keep") != 0:
+                    out.append(x)
+            return tuple(out)
+        need_func(pred, "keep")
         for x in xs:
             if need_indicator(apply(pred, x), "keep") != 0:
                 out.append(x)
         return tuple(out)
 
     def _any(pred, xs):
-        need_func(pred, "any")
-        need_list(xs, "any")
+        kind = type(pred)
+        if type(xs) is not tuple:
+            need_list(xs, "any")
         found = 0.0
+        if kind is Closure and len(pred.params) == 1:
+            p = pred.params[0]
+            base, body = pred.env, pred.body
+            for x in xs:
+                if need_indicator(body(LocalEnv(base, p, x)), "any") != 0:
+                    found = 1.0
+            return found
+        need_func(pred, "any")
         for x in xs:
             if need_indicator(apply(pred, x), "any") != 0:
                 found = 1.0
         return found
 
     def _all(pred, xs):
-        need_func(pred, "all")
-        need_list(xs, "all")
+        kind = type(pred)
+        if type(xs) is not tuple:
+            need_list(xs, "all")
         ok = 1.0
+        if kind is Closure and len(pred.params) == 1:
+            p = pred.params[0]
+            base, body = pred.env, pred.body
+            for x in xs:
+                if need_indicator(body(LocalEnv(base, p, x)), "all") == 0:
+                    ok = 0.0
+            return ok
+        need_func(pred, "all")
         for x in xs:
             if need_indicator(apply(pred, x), "all") == 0:
                 ok = 0.0
         return ok
 
     def _foldl(f, init, xs):
-        need_func(f, "foldl")
-        need_list(xs, "foldl")
+        kind = type(f)
+        if type(xs) is not tuple:
+            need_list(xs, "foldl")
         acc = init
+        if kind is Closure and len(f.params) == 2:
+            p0, p1 = f.params
+            base, body = f.env, f.body
+            for x in xs:
+                frame0 = LocalEnv(base, p0, acc)
+                acc = body(LocalEnv(frame0, p1, x))
+            return acc
+        if kind is Builtin and f.arity == 2 and not f.args:
+            impl = f.impl
+            for x in xs:
+                acc = impl(acc, x)
+            return acc
+        need_func(f, "foldl")
         for x in xs:
             acc = apply(apply(f, acc), x)
         return acc
 
     def _foldr(f, init, xs):
-        need_func(f, "foldr")
-        need_list(xs, "foldr")
+        kind = type(f)
+        if type(xs) is not tuple:
+            need_list(xs, "foldr")
         acc = init
+        if kind is Closure and len(f.params) == 2:
+            p0, p1 = f.params
+            base, body = f.env, f.body
+            for x in reversed(xs):
+                frame0 = LocalEnv(base, p0, x)
+                acc = body(LocalEnv(frame0, p1, acc))
+            return acc
+        need_func(f, "foldr")
         for x in reversed(xs):
             acc = apply(apply(f, x), acc)
         return acc
@@ -168,9 +227,10 @@ def make_builtins(apply, host=None, governor=None):
     # -- lists and strings --------------------------------------------------
 
     def _length(xs):
-        if isinstance(xs, (tuple, str)):
+        t = type(xs)
+        if t is tuple or t is str:
             return float(len(xs))
-        if isinstance(xs, BallDict):
+        if t is BallDict:
             return float(len(xs.data))
         raise BallError(
             "runtime",
@@ -197,15 +257,27 @@ def make_builtins(apply, host=None, governor=None):
         return tuple(x for _, x in ordered)
 
     def _take(n, xs):
-        k = need_int(n, "take")
-        need_list_or_string(xs, "take")
+        if type(n) is float:
+            if not math.isfinite(n):
+                raise BallError("runtime", "take needs a finite number.")
+            k = int(n)
+        else:
+            k = need_int(n, "take")
+        if type(xs) is not tuple and type(xs) is not str:
+            need_list_or_string(xs, "take")
         if k <= 0:
             return xs[:0]
         return xs[:k]
 
     def _drop(n, xs):
-        k = need_int(n, "drop")
-        need_list_or_string(xs, "drop")
+        if type(n) is float:
+            if not math.isfinite(n):
+                raise BallError("runtime", "drop needs a finite number.")
+            k = int(n)
+        else:
+            k = need_int(n, "drop")
+        if type(xs) is not tuple and type(xs) is not str:
+            need_list_or_string(xs, "drop")
         if k <= 0:
             return xs
         return xs[k:]
@@ -219,14 +291,29 @@ def make_builtins(apply, host=None, governor=None):
         return xs[-1] if len(xs) > 0 else default
 
     def _at(i, default, xs):
-        k = need_int(i, "at")
-        need_list_or_string(xs, "at")
+        if type(i) is float:
+            if not math.isfinite(i):
+                raise BallError("runtime", "at needs a finite number.")
+            k = int(i)
+        else:
+            k = need_int(i, "at")
+        if type(xs) is not tuple and type(xs) is not str:
+            need_list_or_string(xs, "at")
         if 0 <= k < len(xs):
             return xs[k]
         return default
 
     def _choose(flag, yes, no):
-        return yes if need_int(flag, "choose") == 1 else no
+        if type(flag) is float:
+            if flag == 1.0:
+                return yes
+            if flag == 0.0:
+                return no
+            if not math.isfinite(flag):
+                raise BallError("runtime", "choose needs a finite number.")
+            return yes if int(flag) == 1 else no
+        need_number(flag, "choose")
+        return no
 
     def _str(x):
         return display(x, top=True)
@@ -242,11 +329,13 @@ def make_builtins(apply, host=None, governor=None):
         return value
 
     def _chars(s):
-        need_string(s, "chars")
+        if type(s) is not str:
+            need_string(s, "chars")
         return tuple(s)
 
     def _ord(s):
-        need_string(s, "ord")
+        if type(s) is not str:
+            need_string(s, "ord")
         if s == "":
             raise BallError("runtime", "ord needs a non-empty string.")
         return float(ord(s[0]))
@@ -261,9 +350,12 @@ def make_builtins(apply, host=None, governor=None):
     def _join(sep, xs):
         need_string(sep, "join")
         need_list(xs, "join")
-        for item in xs:
-            need_string(item, "join")
-        return sep.join(xs)
+        try:
+            return sep.join(xs)
+        except TypeError:
+            for item in xs:
+                need_string(item, "join")
+            raise
 
     def _upper(s):
         need_string(s, "upper")
@@ -320,10 +412,18 @@ def make_builtins(apply, host=None, governor=None):
         return abs(need_number(x, "abs"))
 
     def _min(a, b):
-        return min(need_number(a, "min"), need_number(b, "min"))
+        if type(a) is not float:
+            need_number(a, "min")
+        if type(b) is not float:
+            need_number(b, "min")
+        return a if a <= b else b
 
     def _max(a, b):
-        return max(need_number(a, "max"), need_number(b, "max"))
+        if type(a) is not float:
+            need_number(a, "max")
+        if type(b) is not float:
+            need_number(b, "max")
+        return a if a >= b else b
 
     def _not(x):
         return 1.0 if need_number(x, "not") == 0 else 0.0

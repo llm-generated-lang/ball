@@ -158,7 +158,9 @@ definitions before the program. A BALL source file can also use
 `?include = [headers/math.rillh]`; native builds expand includes and apply the
 link directives that were included. Native headers for libm and ncurses are in
 `subprojects/compiler/headers/math.rillh` and
-`subprojects/compiler/headers/curses.rillh`. `rillh.rill` translates simple C
+`subprojects/compiler/headers/curses.rillh`. The subprojects also use `.rillh` headers for shared helpers and library
+code: `compiler/headers/std.rillh`, `editor/headers/display.rillh`,
+`compressor/headers/rlp1.rillh`, and `build/headers/std.rillh`. `rillh.rill` translates simple C
 prototypes of the form `double name(double a, ...);` into a `.rillh` file;
 for macros and includes, preprocess the C header first with `cc -E -P`, or
 write a native `.rillh` header. The numeric bridge takes up to 8 numeric
@@ -211,7 +213,9 @@ The hardened checks are inspired by GrapheneOS hardened_malloc: sizes are
 validated, zero-size allocation is normalized, and budget arithmetic is checked
 before charging. A `.rillgov` is a small accounting governor built into the
 program; it is not a full allocator replacement. See
-`subprojects/compiler/governors/hardened.rillgov` for an example.
+`subprojects/compiler/governors/hardened.rillgov` for an example. Each subproject carries its own governor file
+(`bounce.rillgov`, `rill.rillgov`, `packer.rillgov`, `build.rillgov`)
+attached with `?governor` in its source.
 
 The C runtime has the terminal host builtins `term_enter`, `term_leave`,
 `term_size`, `term_key`, and `event_loop`, so the editor also builds and runs
