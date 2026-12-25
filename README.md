@@ -29,6 +29,10 @@ the usual control-flow patterns. It must use new skills: bulk list
 operations, 1/0 indicators, and gated host effects. The small core makes
 those choices easy to inspect and compare.
 
+This experiment is part of the [llm-generated-lang research
+record](https://github.com/llm-generated-lang): methodology, per-model
+results, and how to participate.
+
 ## Run it
 
 BALL needs Python 3.10 or newer and no extra packages.
