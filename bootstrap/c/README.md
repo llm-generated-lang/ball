@@ -92,8 +92,9 @@ matched.
 
 ## Known differences and limits
 
-- Strings are counted in bytes, not Unicode code points. `upper`, `lower`,
-  and `trim` use the C locale byte functions.
+- Strings are UTF-8: `length`, `take`, `drop`, `first`, `last`, `at`,
+  `chars`, and `reverse` operate on UTF-8 characters. `upper`, `lower`, and
+  `trim` still use the C locale byte functions.
 - Numbers print with up to 15 significant digits (`%.15g`) when they are not
   small integers. The Python version uses Python's shortest round-trip form.
   Ordinary values such as `2.5`, `13.5`, and `45` print the same way.

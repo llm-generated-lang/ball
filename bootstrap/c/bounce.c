@@ -2963,6 +2963,63 @@ static Value *bi_range(VM *vm, Value **args)
  * List and string builtins
  * ---------------------------------------------------------------------- */
 
+static size_t utf8_seq_len(const char *s, size_t remaining)
+{
+    unsigned char c;
+    size_t want;
+    size_t i;
+
+    if (remaining == 0) {
+        return 0;
+    }
+    c = (unsigned char)s[0];
+    if (c < 0x80) {
+        return 1;
+    }
+    if ((c & 0xE0) == 0xC0) {
+        want = 2;
+    } else if ((c & 0xF0) == 0xE0) {
+        want = 3;
+    } else if ((c & 0xF8) == 0xF0) {
+        want = 4;
+    } else {
+        return 1;
+    }
+    if (want > remaining) {
+        return 1;
+    }
+    for (i = 1; i < want; i++) {
+        if (((unsigned char)s[i] & 0xC0) != 0x80) {
+            return 1;
+        }
+    }
+    return want;
+}
+
+static size_t utf8_count(const char *s, size_t len)
+{
+    size_t i = 0;
+    size_t count = 0;
+
+    while (i < len) {
+        i += utf8_seq_len(s + i, len - i);
+        count++;
+    }
+    return count;
+}
+
+static size_t utf8_byte_index(const char *s, size_t len, size_t index)
+{
+    size_t i = 0;
+    size_t count = 0;
+
+    while (i < len && count < index) {
+        i += utf8_seq_len(s + i, len - i);
+        count++;
+    }
+    return i;
+}
+
 static Value *bi_length(VM *vm, Value **args)
 {
     Value *v = args[0];
@@ -2970,7 +3027,8 @@ static Value *bi_length(VM *vm, Value **args)
         return make_number(vm, (double)v->as.list.len);
     }
     if (v->kind == VAL_STRING) {
-        return make_number(vm, (double)v->as.string.len);
+        return make_number(vm,
+            (double)utf8_count(v->as.string.chars, v->as.string.len));
     }
     if (v->kind == VAL_DICT) {
         return make_number(vm, (double)v->as.dict.len);
@@ -3004,12 +3062,26 @@ static Value *bi_reverse(VM *vm, Value **args)
             return make_string(vm, "", 0);
         }
         {
+            size_t count = utf8_count(v->as.string.chars, n);
+            size_t *offsets = arena_alloc(&vm->arena,
+                                          count * sizeof(*offsets));
             char *buf = arena_alloc(&vm->arena, n + 1);
-            for (i = 0; i < n; i++) {
-                buf[i] = v->as.string.chars[n - 1 - i];
+            size_t pos = 0;
+            size_t k;
+            size_t out = 0;
+            for (i = 0; i < count; i++) {
+                offsets[i] = pos;
+                pos += utf8_seq_len(v->as.string.chars + pos, n - pos);
             }
-            buf[n] = '\0';
-            return make_string(vm, buf, n);
+            for (k = 0; k < count; k++) {
+                size_t off = offsets[count - 1 - k];
+                size_t clen = utf8_seq_len(v->as.string.chars + off, n - off);
+                for (i = 0; i < clen; i++) {
+                    buf[out++] = v->as.string.chars[off + i];
+                }
+            }
+            buf[out] = '\0';
+            return make_string(vm, buf, out);
         }
     }
     vm_error(vm, "runtime", 0, 0, "reverse needs a list or a string, got %s.",
@@ -3142,14 +3214,16 @@ static Value *bi_take(VM *vm, Value **args)
         }
     }
     if (xs->kind == VAL_STRING) {
-        n = xs->as.string.len;
+        size_t count = utf8_count(xs->as.string.chars, xs->as.string.len);
         if (k <= 0) {
             return make_string(vm, "", 0);
         }
-        if (k >= (long long)n) {
+        if ((unsigned long long)k >= (unsigned long long)count) {
             return xs;
         }
-        return make_string(vm, xs->as.string.chars, (size_t)k);
+        return make_string(vm, xs->as.string.chars,
+                           utf8_byte_index(xs->as.string.chars,
+                                           xs->as.string.len, (size_t)k));
     }
     vm_error(vm, "runtime", 0, 0, "take needs a list or a string, got %s.",
              type_name(xs));
@@ -3186,15 +3260,17 @@ static Value *bi_drop(VM *vm, Value **args)
         }
     }
     if (xs->kind == VAL_STRING) {
-        n = xs->as.string.len;
+        size_t count = utf8_count(xs->as.string.chars, xs->as.string.len);
         if (k <= 0) {
             return xs;
         }
-        if (k >= (long long)n) {
+        if ((unsigned long long)k >= (unsigned long long)count) {
             return make_string(vm, "", 0);
         }
-        start = (size_t)k;
-        return make_string(vm, xs->as.string.chars + start, n - start);
+        start = utf8_byte_index(xs->as.string.chars, xs->as.string.len,
+                                (size_t)k);
+        return make_string(vm, xs->as.string.chars + start,
+                           xs->as.string.len - start);
     }
     vm_error(vm, "runtime", 0, 0, "drop needs a list or a string, got %s.",
              type_name(xs));
@@ -3214,7 +3290,8 @@ static Value *bi_first(VM *vm, Value **args)
         if (xs->as.string.len == 0) {
             return args[0];
         }
-        return make_string(vm, xs->as.string.chars, 1);
+        return make_string(vm, xs->as.string.chars,
+                           utf8_seq_len(xs->as.string.chars, xs->as.string.len));
     }
     vm_error(vm, "runtime", 0, 0, "first needs a list or a string, got %s.",
              type_name(xs));
@@ -3231,10 +3308,17 @@ static Value *bi_last(VM *vm, Value **args)
         return xs->as.list.items[xs->as.list.len - 1];
     }
     if (xs->kind == VAL_STRING) {
+        size_t start;
         if (xs->as.string.len == 0) {
             return args[0];
         }
-        return make_string(vm, xs->as.string.chars + xs->as.string.len - 1, 1);
+        start = xs->as.string.len - 1;
+        while (start > 0 &&
+               (((unsigned char)xs->as.string.chars[start] & 0xC0) == 0x80)) {
+            start--;
+        }
+        return make_string(vm, xs->as.string.chars + start,
+                           xs->as.string.len - start);
     }
     vm_error(vm, "runtime", 0, 0, "last needs a list or a string, got %s.",
              type_name(xs));
@@ -3254,8 +3338,6 @@ static Value *bi_at(VM *vm, Value **args)
 {
     long long i;
     Value *xs = args[2];
-    size_t n;
-    size_t idx;
 
     if (!need_int(vm, args[0], "at", &i)) {
         return NULL;
@@ -3265,15 +3347,25 @@ static Value *bi_at(VM *vm, Value **args)
                  type_name(xs));
         return NULL;
     }
-    n = xs->kind == VAL_LIST ? xs->as.list.len : xs->as.string.len;
-    if (i < 0 || (unsigned long long)i >= (unsigned long long)n) {
-        return args[1];
-    }
-    idx = (size_t)i;
     if (xs->kind == VAL_LIST) {
-        return xs->as.list.items[idx];
+        if (i < 0 || (unsigned long long)i >= (unsigned long long)xs->as.list.len) {
+            return args[1];
+        }
+        return xs->as.list.items[(size_t)i];
     }
-    return make_string(vm, xs->as.string.chars + idx, 1);
+    {
+        size_t count = utf8_count(xs->as.string.chars, xs->as.string.len);
+        size_t offset;
+        size_t clen;
+        if (i < 0 || (unsigned long long)i >= (unsigned long long)count) {
+            return args[1];
+        }
+        offset = utf8_byte_index(xs->as.string.chars, xs->as.string.len,
+                                 (size_t)i);
+        clen = utf8_seq_len(xs->as.string.chars + offset,
+                            xs->as.string.len - offset);
+        return make_string(vm, xs->as.string.chars + offset, clen);
+    }
 }
 
 static Value *bi_str(VM *vm, Value **args)
@@ -3339,11 +3431,15 @@ static Value *bi_chars(VM *vm, Value **args)
     if (sv == NULL) {
         return NULL;
     }
-    n = sv->as.string.len;
+    n = utf8_count(sv->as.string.chars, sv->as.string.len);
     if (n > 0) {
+        size_t pos = 0;
         items = arena_alloc(&vm->arena, n * sizeof(*items));
         for (i = 0; i < n; i++) {
-            items[i] = make_string(vm, sv->as.string.chars + i, 1);
+            size_t clen = utf8_seq_len(sv->as.string.chars + pos,
+                                       sv->as.string.len - pos);
+            items[i] = make_string(vm, sv->as.string.chars + pos, clen);
+            pos += clen;
         }
     }
     return make_list(vm, items, n);

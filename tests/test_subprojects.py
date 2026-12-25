@@ -738,11 +738,23 @@ class TestEditorTerminal(unittest.TestCase):
             path.write_text("hello\nworld\n", encoding="utf-8")
             rc, output = self.run_editor(
                 [str(path)],
-                [b"XY", b"\x1b[F", b"Z", b"\x13", b"\x11"],
+                [b"XY", b"\x1b[F", "Привіт".encode("utf-8"), b"Z", b"\x13", b"\x11"],
                 command=[str(editor)],
             )
             self.assertEqual(rc, 0, f"native editor did not exit cleanly; output={output[-300:]!r}")
-            self.assertEqual(path.read_text(encoding="utf-8"), "XYhelloZ\nworld\n")
+            self.assertEqual(path.read_text(encoding="utf-8"), "XYhelloПривітZ\nworld\n")
+            self.assertIn(b"Saved", output)
+
+    def test_unicode_paste_saved(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "note.txt"
+            text = "Привіт, це тестова версія редактора."
+            rc, output = self.run_editor(
+                [str(path)],
+                [text.encode("utf-8"), b"\x13", b"\x11"],
+            )
+            self.assertEqual(rc, 0, f"editor did not exit; output={output[-300:]!r}")
+            self.assertEqual(path.read_text(encoding="utf-8"), text)
             self.assertIn(b"Saved", output)
 
     def test_unsaved_guard(self):
