@@ -4,6 +4,7 @@ import fcntl
 import os
 import pty
 import random
+import re
 import select
 import shutil
 import struct
@@ -12,11 +13,23 @@ import sys
 import tempfile
 import termios
 import time
+import unicodedata
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BALL = [sys.executable, str(ROOT / "ball")]
+WIDE_TEXT = (
+    "你好，这是对基于 BALL 的文本编辑器 Rill 的测试，"
+    "该编辑器是参照 AEE（又名 Another Easy Editor）设计的。"
+)
+
+
+def display_width(text):
+    return sum(
+        2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+        for ch in text
+    )
 
 
 def run_subproject(script, args=(), input_bytes=None, timeout=45):
@@ -618,11 +631,11 @@ def _pty_available():
 
 @unittest.skipUnless(_pty_available(), "needs a POSIX pty")
 class TestEditorTerminal(unittest.TestCase):
-    def run_editor(self, args, key_chunks, timeout=12.0, command=None):
+    def run_editor(self, args, key_chunks, timeout=12.0, command=None, cols=80):
         master, slave = pty.openpty()
         try:
             fcntl.ioctl(
-                slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0)
+                slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, cols, 0, 0)
             )
         except OSError:
             os.close(master)
@@ -744,6 +757,34 @@ class TestEditorTerminal(unittest.TestCase):
             self.assertEqual(rc, 0, f"native editor did not exit cleanly; output={output[-300:]!r}")
             self.assertEqual(path.read_text(encoding="utf-8"), "XYhelloПривітZ\nworld\n")
             self.assertIn(b"Saved", output)
+            wide_path = td / "wide.txt"
+            wide_path.write_text(WIDE_TEXT, encoding="utf-8")
+            for cols, want_col in ((120, display_width(WIDE_TEXT) + 1), (80, 80)):
+                rc, output = self.run_editor(
+                    [str(wide_path)], [b"\x1b[F", b"\x11"],
+                    command=[str(editor)], cols=cols,
+                )
+                self.assertEqual(rc, 0, f"native editor did not exit cleanly; output={output[-300:]!r}")
+                found = re.findall(rb"\x1b\[(\d+);(\d+)H\x1b\[\?25h", output)
+                self.assertTrue(found, "no cursor position found")
+                self.assertEqual((int(found[-1][0]), int(found[-1][1])), (4, want_col))
+
+    def test_wide_text_cursor_at_end(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "wide.txt"
+            path.write_text(WIDE_TEXT, encoding="utf-8")
+            for cols, want_col in ((120, display_width(WIDE_TEXT) + 1), (80, 80)):
+                with self.subTest(cols=cols):
+                    rc, output = self.run_editor(
+                        [str(path)], [b"\x1b[F", b"\x11"], cols=cols
+                    )
+                    self.assertEqual(rc, 0, f"editor did not exit; output={output[-300:]!r}")
+                    found = re.findall(rb"\x1b\[(\d+);(\d+)H\x1b\[\?25h", output)
+                    self.assertTrue(found, "no cursor position found")
+                    self.assertEqual(
+                        (int(found[-1][0]), int(found[-1][1])),
+                        (4, want_col),
+                    )
 
     def test_unicode_paste_saved(self):
         with tempfile.TemporaryDirectory() as td:

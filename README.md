@@ -373,6 +373,7 @@ a number (zero means no), and `d` is a dict.
 | `str(x)` | text form of a value; top-level strings are not quoted |
 | `num(s)` | number in `s`, or `0` when `s` is not a finite number |
 | `chars(s)` | list of one-character strings |
+| `ord(s)` | Unicode code point of the first character of non-empty string `s` |
 | `split(sep, s)` | list of parts; an empty `sep` splits into characters |
 | `join(sep, xs)` | join a list of strings with `sep` |
 | `upper(s)`, `lower(s)`, `trim(s)` | change case or remove outer whitespace |

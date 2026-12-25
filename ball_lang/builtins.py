@@ -245,6 +245,12 @@ def make_builtins(apply, host=None, governor=None):
         need_string(s, "chars")
         return tuple(s)
 
+    def _ord(s):
+        need_string(s, "ord")
+        if s == "":
+            raise BallError("runtime", "ord needs a non-empty string.")
+        return float(ord(s[0]))
+
     def _split(sep, s):
         need_string(sep, "split")
         need_string(s, "split")
@@ -621,6 +627,7 @@ def make_builtins(apply, host=None, governor=None):
         "str": Builtin("str", 1, _str),
         "num": Builtin("num", 1, _num),
         "chars": Builtin("chars", 1, _chars),
+        "ord": Builtin("ord", 1, _ord),
         "split": Builtin("split", 2, _split),
         "join": Builtin("join", 2, _join),
         "upper": Builtin("upper", 1, _upper),

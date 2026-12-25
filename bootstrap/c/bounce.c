@@ -3445,6 +3445,40 @@ static Value *bi_chars(VM *vm, Value **args)
     return make_list(vm, items, n);
 }
 
+static Value *bi_ord(VM *vm, Value **args)
+{
+    const Value *sv = need_string(vm, args[0], "ord");
+    const char *s;
+    size_t len;
+    size_t n;
+    size_t i;
+    unsigned long cp;
+
+    if (sv == NULL) {
+        return NULL;
+    }
+    s = sv->as.string.chars;
+    len = sv->as.string.len;
+    if (len == 0) {
+        vm_error(vm, "runtime", 0, 0, "ord needs a non-empty string.");
+        return NULL;
+    }
+    n = utf8_seq_len(s, len);
+    if (n == 1) {
+        cp = (unsigned long)(unsigned char)s[0];
+    } else if (n == 2) {
+        cp = (unsigned long)((unsigned char)s[0] & 0x1F);
+    } else if (n == 3) {
+        cp = (unsigned long)((unsigned char)s[0] & 0x0F);
+    } else {
+        cp = (unsigned long)((unsigned char)s[0] & 0x07);
+    }
+    for (i = 1; i < n; i++) {
+        cp = (cp << 6) | (unsigned long)((unsigned char)s[i] & 0x3F);
+    }
+    return make_number(vm, (double)cp);
+}
+
 static Value *bi_split(VM *vm, Value **args)
 {
     const Value *sep = need_string(vm, args[0], "split");
@@ -3865,6 +3899,7 @@ static const BuiltinSpec BUILTIN_TABLE[] = {
     {"str", 1, bi_str},
     {"num", 1, bi_num},
     {"chars", 1, bi_chars},
+    {"ord", 1, bi_ord},
     {"split", 2, bi_split},
     {"join", 2, bi_join},
     {"upper", 1, bi_upper},
