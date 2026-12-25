@@ -151,9 +151,10 @@ class Host:
         if not self._flag(flag):
             return []
         root = Path(__file__).resolve().parent.parent
-        source = root / "bootstrap" / "c" / "bounce.c"
-        banned = root / "bootstrap" / "c" / "banned.h"
-        include = root / "bootstrap" / "c"
+        ballc_dir = root / "subprojects" / "compiler" / "ballc"
+        source = ballc_dir / "ballc.c"
+        banned = ballc_dir / "banned.h"
+        include = ballc_dir
         cc = os.environ.get("CC", "cc")
         linker = os.environ.get("CXX", "c++") if self._flag(cxx) else cc
         csrc_marker = b"\nRILL_NATIVE_CSRC_V1\n"
@@ -195,11 +196,12 @@ class Host:
         if not self._flag(flag):
             return b""
         root = Path(__file__).resolve().parent.parent
-        bounce = root / "bootstrap" / "c" / "bounce"
+        ballc_dir = root / "subprojects" / "compiler" / "ballc"
+        ballc = ballc_dir / "ballc"
         runtime = root / "subprojects" / "compiler" / "native_runtime"
-        if not bounce.exists():
+        if not ballc.exists():
             subprocess.run(
-                ["make", "-C", str(root / "bootstrap" / "c"), "bounce"],
+                ["make", "-C", str(ballc_dir), "ballc"],
                 check=True,
                 capture_output=True,
             )
@@ -209,7 +211,7 @@ class Host:
             out = td / "program"
             src.write_text(source, encoding="utf-8")
             subprocess.run(
-                [str(bounce), "--native-compile", str(runtime),
+                [str(ballc), "--native-compile", str(runtime),
                  str(src), str(out)],
                 check=True,
                 capture_output=True,
@@ -222,10 +224,11 @@ class Host:
             return b""
         runtime = bytes(int(x) for x in self.link_runtime(1, libraries, cxx))
         root = Path(__file__).resolve().parent.parent
-        bounce = root / "bootstrap" / "c" / "bounce"
-        if not bounce.exists():
+        ballc_dir = root / "subprojects" / "compiler" / "ballc"
+        ballc = ballc_dir / "ballc"
+        if not ballc.exists():
             subprocess.run(
-                ["make", "-C", str(root / "bootstrap" / "c"), "bounce"],
+                ["make", "-C", str(ballc_dir), "ballc"],
                 check=True,
                 capture_output=True,
             )
@@ -237,7 +240,7 @@ class Host:
             src.write_text(source, encoding="utf-8")
             rt.write_bytes(runtime)
             subprocess.run(
-                [str(bounce), "--native-compile", str(rt),
+                [str(ballc), "--native-compile", str(rt),
                  str(src), str(out)],
                 check=True,
                 capture_output=True,

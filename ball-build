@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""Build native BALL programs: python3 ball-build [TARGET...]."""
+
+import sys
+
+from ball_lang.build import main
+
+if __name__ == "__main__":
+    sys.exit(main())

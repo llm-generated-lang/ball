@@ -1,0 +1,8 @@
+# Native build targets for BALL programs.
+# Format: TARGET = SOURCE [bounce options...]
+
+build/fizzbuzz = examples/fizzbuzz.rill
+build/word_count = examples/word_count.rill
+build/sales = examples/sales.rill
+build/bounce = subprojects/compiler/bounce.rill
+build/rill = subprojects/editor/rill.rill

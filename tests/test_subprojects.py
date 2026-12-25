@@ -203,6 +203,54 @@ class TestInLangCompiler(unittest.TestCase):
         sys.platform.startswith("linux") and os.uname().machine in ("x86_64", "amd64"),
         "native backend needs x86-64 Linux",
     )
+    def test_ballc_bootstraps_bounce_and_rill(self):
+        ballc_dir = ROOT / "subprojects" / "compiler" / "ballc"
+        source = str(ROOT / "subprojects" / "compiler" / "bounce.rill")
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            built = subprocess.run(
+                ["make", "-C", str(ballc_dir), "ballc"],
+                cwd=ROOT,
+                capture_output=True,
+                timeout=60,
+            )
+            self.assertEqual(built.returncode, 0, built.stderr.decode())
+            ballc = str(ballc_dir / "ballc")
+            stage1 = td / "bounce1"
+            stage2 = td / "bounce2"
+            make1 = subprocess.run(
+                [ballc, source, "--native", str(stage1), source],
+                cwd=ROOT,
+                capture_output=True,
+                timeout=90,
+            )
+            self.assertEqual(make1.returncode, 0, make1.stderr.decode())
+            run = subprocess.run([str(stage1), "1 + 2 * 3"], capture_output=True, timeout=30)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn(b"value: 7\n", run.stdout)
+            make2 = subprocess.run(
+                [str(stage1), "--native", str(stage2), source],
+                cwd=ROOT,
+                capture_output=True,
+                timeout=90,
+            )
+            self.assertEqual(make2.returncode, 0, make2.stderr.decode())
+            self.assertEqual(stage1.read_bytes(), stage2.read_bytes())
+            rill = td / "rill"
+            make_rill = subprocess.run(
+                [ballc, source, "--native", str(rill),
+                 str(ROOT / "subprojects" / "editor" / "rill.rill")],
+                cwd=ROOT,
+                capture_output=True,
+                timeout=90,
+            )
+            self.assertEqual(make_rill.returncode, 0, make_rill.stderr.decode())
+            self.assertEqual(rill.read_bytes()[:4], b"\x7fELF")
+
+    @unittest.skipUnless(
+        sys.platform.startswith("linux") and os.uname().machine in ("x86_64", "amd64"),
+        "native backend needs x86-64 Linux",
+    )
     def test_c_call_int_and_curses_header(self):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)

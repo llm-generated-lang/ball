@@ -92,6 +92,23 @@ The compiler, editor, and compressor sources all live under `subprojects/`.
 The Python code in `ball_lang/host.py` only supplies the terminal and host
 I/O; it does not contain any editor, compiler, or codec logic.
 
+### Build BALL programs
+
+`ball-build` compiles native targets listed in `ball.build`:
+
+```
+python3 ball-build
+python3 ball-build build/fizzbuzz
+python3 ball-build --list
+python3 ball-build --file path/to/ball.build TARGET
+```
+
+Each line in a `ball.build` file has the form
+`TARGET = SOURCE [bounce options...]`. Paths are relative to the manifest
+directory. Targets are written under `build/` by default in the project
+manifest. Options after the source are passed to `bounce`, for example
+`--governor`, `--header`, `--link`, `--cxx`, or `-I`.
+
 The compiler can emit machine code with `--native OUTPUT EXPR`. For an
 arithmetic expression it folds the constant expression and writes a small
 static x86-64 Linux ELF64 executable that prints the value with direct `write`
@@ -101,7 +118,7 @@ For a BALL source file, `--native OUTPUT FILE.rill` parses the full program
 and emits x86-64 machine code directly into a new ELF load segment. The
 binary contains no BALL bytecode or source. Generated code calls exported
 runtime helpers for values, operators, closures, and builtins. The backend is
-in `bootstrap/c/bounce.c` and is exposed to the BALL compiler through the
+in `subprojects/compiler/ballc/ballc.c` and is exposed to the BALL compiler through the
 `io_native_compile` host builtin. Linked-library programs also use this native
 path. The compiler can compile its own `bounce.rill` source this way. The
 result is a fixed point: stage 1 compiles itself to an identical stage 2, and
@@ -197,23 +214,30 @@ that want ncurses calls such as `initscr`, `mvaddstr`, `getch`, and `endwin`.
 Curses functions with no arguments take one ignored argument in BALL:
 `initscr(1)`, `refresh(1)`, and `endwin(1)`.
 
-### C bootstrap
+### C bootstrap (ballc)
 
-A C11 bootstrap interpreter lives in `bootstrap/c/`. It runs the same core
-language and the same examples, and it includes `banned.h` after all system
-headers. It includes the file, host I/O, and terminal builtins. A
-`-DRILL_NATIVE_RUNTIME` build of the same file is the static runtime that
-`bounce.rill` uses for native source-file output; the prebuilt copy lives at
-`subprojects/compiler/native_runtime`.
+The C11 bootstrap interpreter lives in the `bounce` submodule at
+`subprojects/compiler/ballc/`. It runs the same core language and examples,
+and it includes `banned.h` after all system headers. It includes the file,
+host I/O, and terminal builtins. A `-DRILL_NATIVE_RUNTIME` build of the same
+file is the static runtime that `bounce.rill` uses for native source-file
+output; the prebuilt copy lives at `subprojects/compiler/native_runtime`.
+
+`ballc` can bootstrap `bounce` and Rill without Python:
 
 ```
-make -C bootstrap/c
-bootstrap/c/bounce examples/fizzbuzz.rill
-make -C bootstrap/c check
+make -C subprojects/compiler/ballc
+subprojects/compiler/ballc/ballc examples/fizzbuzz.rill
+subprojects/compiler/ballc/ballc subprojects/compiler/bounce.rill \
+  --native /tmp/bounce-stage1 subprojects/compiler/bounce.rill
+/tmp/bounce-stage1 --native /tmp/bounce-stage2 subprojects/compiler/bounce.rill
+subprojects/compiler/ballc/ballc subprojects/compiler/bounce.rill \
+  --native /tmp/rill subprojects/editor/rill.rill
+make -C subprojects/compiler/ballc check
 ```
 
-See `bootstrap/c/README.md` for build details and the small differences from
-the Python reference.
+See `subprojects/compiler/ballc/README.md` for build details and the small
+differences from the Python reference.
 
 ## The rules
 
@@ -455,6 +479,7 @@ raise a runtime error with a line and column when a value has the wrong shape.
 
 ```
 ball                  command-line entry point
+ball-build            build tool for native BALL programs; reads ball.build
 ball_lang/lexer.py    tokens; reserves loop and branch words
 ball_lang/parser.py   AST and recursive-descent parser
 ball_lang/values.py   runtime values, display, equality
@@ -463,12 +488,13 @@ ball_lang/host.py     Python host for arguments, I/O, and terminal
 ball_lang/includes.py top-level ?include expansion for source files
 ball_lang/runtime.py  evaluator and operators
 ball_lang/cli.py      argument handling and host lifecycle
+ball_lang/build.py    manifest parser and native build runner
 examples/             FizzBuzz, word count, and sales receipt
-subprojects/compiler/ bounce submodule: compiler, stack VM, x86-64 ELF backend, linker, and rillh headers in BALL
+subprojects/compiler/ bounce submodule: compiler, ballc C bootstrap, stack VM, x86-64 ELF backend, linker, and rillh headers in BALL
 subprojects/editor/   Rill submodule: full-screen terminal editor written in BALL
 subprojects/compressor/ Packer submodule: RLP1 compressor and decompressor written in BALL
-tests/                unit tests for the language, examples, and subprojects
-bootstrap/c/          C11 bootstrap interpreter, banned.h, and its checks
+tests/                unit tests for the language, examples, build tool, and subprojects
+ball.build            native build targets for BALL programs
 SUBGOALS.md           status and next steps for the three subgoals
 ```
 
@@ -490,8 +516,9 @@ MIT. See `LICENSE`.
 - `range` is capped at 10,000,000 items as a practical safety limit.
 - Deep pipelines use the Python call stack and can hit Python's recursion
   limit on very large inputs.
-- The C bootstrap has the core language and builtins but not the host
-  builtins, so the three BALL subprojects need the Python reference.
+- The C bootstrap (`ballc`) can run BALL programs and bootstrap `bounce` and
+  Rill, but linked-library builds use a native `bounce` stage or the Python
+  reference.
 - Native machine-code output for an arithmetic expression is for x86-64 Linux
   only. Native source-file output needs the x86-64 Linux runtime file
   `subprojects/compiler/native_runtime`; generated machine code calls runtime

@@ -177,10 +177,10 @@ Defaults:
 
 ## Shared ground rules
 
-- The Python reference and the C bootstrap must stay in sync for the core
-  language. Host builtins are implemented only in the Python reference for
-  now, so the BALL subprojects run with `python3 ball`, not with the C
-  bootstrap.
+- The Python reference and the C bootstrap (`ballc`) must stay in sync for
+  the core language. `ballc` can run BALL programs and bootstrap `bounce`
+  and Rill without Python. Linked-library builds use a native `bounce` stage
+  or the Python reference.
 - The language itself keeps its rules: no loops, no branches, no recursion,
   immutable values. Any iteration or selection in a BALL program comes from
   a library operation such as `foldl` or `at`. The editor's interactive event
@@ -188,4 +188,4 @@ Defaults:
 - Host effects in BALL subprojects are gated with 0/1 flags, because `choose`
   evaluates both arguments.
 - C code in the bootstrap includes `banned.h` and must build with the flags
-  in `bootstrap/c/Makefile`.
+  in `subprojects/compiler/ballc/Makefile`.
