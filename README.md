@@ -499,6 +499,7 @@ subprojects/build/    ball-build submodule: manifest build tool written in BALL
 subprojects/compiler/ bounce submodule: compiler, ballc C bootstrap, stack VM, x86-64 ELF backend, linker, and rillh headers in BALL
 subprojects/editor/   Rill submodule: full-screen terminal editor written in BALL
 subprojects/compressor/ Packer submodule: RLP1 compressor and decompressor written in BALL
+docs/                 program writing guide and language documentation
 tests/                unit tests for the language, examples, build tool, and subprojects
 ball.build            native build targets for BALL programs
 SUBGOALS.md           status and next steps for the three subgoals
